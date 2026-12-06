@@ -1,4 +1,4 @@
-"""Jagawana AI - Decision Support & Early Warning Engine (Executive Edition + SiPongi+ Integration).
+"""Jagawana AI - Decision Support & Early Warning Engine (Executive Edition + SiPongi+ & Water-Source Geospatial).
 
 Run from the project folder:
     python -m streamlit run app\\app.py
@@ -84,6 +84,30 @@ REFERENCE_CITIES = [
     ("Tarakan, North Kalimantan", 3.30, 117.63),
 ]
 
+# Built-in Major River & Peatland Canal Basin Spatial Index (for instant table lookup)
+MAJOR_WATER_BASINS = [
+    ("Sungai Kampar & Peat Canal Network", "River / Peat Canal", 0.42, 101.65),
+    ("Sungai Siak Basin", "River", 0.78, 101.85),
+    ("Sungai Rokan & Coastal Canals", "River / Canal", 1.75, 100.95),
+    ("Sungai Indragiri & Tembilahan Canals", "River / Peat Canal", -0.35, 102.95),
+    ("Sungai Batanghari Basin", "River", -1.55, 103.75),
+    ("Sungai Musi & Air Sugihan Canals", "River / Peat Canal", -2.95, 105.05),
+    ("Sungai Komering & OKI Peat Canals", "River / Peat Canal", -3.45, 104.95),
+    ("Sungai Tulang Bawang", "River", -4.45, 105.35),
+    ("Sungai Way Sekampung", "River", -5.35, 105.45),
+    ("Sungai Kapuas & Kubu Raya Canals", "River / Peat Canal", -0.15, 109.55),
+    ("Sungai Pawan & Ketapang Peat Canals", "River / Peat Canal", -1.85, 110.15),
+    ("Sungai Melawi / Sintang Basin", "River", 0.05, 111.55),
+    ("Sungai Arut & Kumai Basin", "River", -2.72, 111.68),
+    ("Sungai Mentaya / Sampit Basin", "River", -2.55, 112.98),
+    ("Sungai Kahayan & Pulang Pisau Canals", "River / Peat Canal", -2.45, 114.05),
+    ("Sungai Kapuas Murung & Ex-MRP Canals", "Peat Canal Network", -2.95, 114.42),
+    ("Sungai Barito Basin", "River", -3.25, 114.62),
+    ("Sungai Mahakam & Kutai Lakes", "River / Lake", -0.45, 116.85),
+    ("Sungai Berau / Kelay", "River", 2.12, 117.45),
+    ("Sungai Sesayap / Kayan", "River", 3.15, 117.35),
+]
+
 PLACES = {
     "Pekanbaru & Riau Peatlands": (0.51, 101.45),
     "Dumai & Coastal Riau": (1.67, 101.45),
@@ -124,11 +148,11 @@ TEXT = {
         "check_mitigating": "What is keeping risk lower",
         "check_advice": "Recommended Action Plan",
         "cc_title": "🚒 Dispatch",
-        "cc_desc": "Enter how many firefighting squads (Regu) you have available. Jagawana AI automatically assigns them to the highest-risk peatland hotspots first.",
+        "cc_desc": "Enter how many firefighting squads (Regu) you have available. Jagawana AI automatically assigns them to the highest-risk peatland hotspots and maps the nearest water intake for pump operations.",
         "cc_total_personnel": "National Firefighting Baseline (BNPB)",
         "cc_teams_avail": "How many squads (Regu) can you deploy? (1 Squad = 15 firefighters)",
-        "cc_deploy_table": "Squad Dispatch Schedule",
-        "cc_deploy_caption": "Prioritized by fire danger, dry peatland coverage, and wind spread risk.",
+        "cc_deploy_table": "Squad Dispatch & Water Intake",
+        "cc_deploy_caption": "Prioritized by fire danger, dry peatland coverage, and nearest river/canal water supply.",
         "list_title": "📋 Watchlist",
         "about_title": "ℹ️ About",
         "tier_vhigh": "Critical Danger",
@@ -165,11 +189,11 @@ TEXT = {
         "check_mitigating": "Faktor yang menahan risiko tetap rendah",
         "check_advice": "Rekomendasi Tindakan Lapangan",
         "cc_title": "🚒 Pengerahan",
-        "cc_desc": "Masukkan jumlah Regu pemadam yang tersedia. Jagawana AI otomatis memprioritaskan titik rawan gambut paling berbahaya.",
+        "cc_desc": "Masukkan jumlah Regu pemadam yang tersedia. Jagawana AI otomatis memprioritaskan titik rawan gambut paling berbahaya beserta sumber air terdekat.",
         "cc_total_personnel": "Kapasitas Nasional (BNPB)",
         "cc_teams_avail": "Berapa Regu yang siap dikerahkan? (1 Regu = 15 personel)",
-        "cc_deploy_table": "Jadwal Pengerahan Regu",
-        "cc_deploy_caption": "Diurutkan berdasarkan tingkat bahaya api, luas lahan gambut kering, dan risiko penyebaran angin.",
+        "cc_deploy_table": "Jadwal Pengerahan & Sumber Air",
+        "cc_deploy_caption": "Diurutkan berdasarkan tingkat bahaya api, luas lahan gambut kering, dan jarak sumber air pompa.",
         "list_title": "📋 Zona Rawan",
         "about_title": "ℹ️ Tentang",
         "tier_vhigh": "Bahaya Kritis",
@@ -296,6 +320,73 @@ def nearest_place_name(lat, lon):
     if best_dist < 18:
         return best_name
     return f"Near {best_name} ({best_dist:.0f} km)"
+
+def nearest_major_basin(lat, lon):
+    """Instant lookup against Indonesia's major river & peatland canal basins."""
+    best_name, best_type, best_dist, best_lat, best_lon = "", "", 1e9, lat, lon
+    for wname, wtype, wlat, wlon in MAJOR_WATER_BASINS:
+        d = float(haversine_km(lat, lon, wlat, wlon))
+        if d < best_dist:
+            best_dist = d
+            best_name = wname
+            best_type = wtype
+            best_lat = wlat
+            best_lon = wlon
+    return best_name, best_type, round(best_dist, 1), best_lat, best_lon
+
+@st.cache_data(ttl=86400)
+def find_nearest_water_sources_osm(lat, lon, radius_m=15000):
+    """Queries OpenStreetMap Overpass API for exact local rivers, peatland canals,
+    lakes, and reservoirs within 15 km of a target hotspot."""
+    overpass_url = "https://overpass-api.de/api/interpreter"
+    query = f"""
+    [out:json][timeout:12];
+    (
+      way["waterway"~"river|canal|stream"](around:{radius_m},{lat},{lon});
+      way["natural"="water"](around:{radius_m},{lat},{lon});
+      relation["natural"="water"](around:{radius_m},{lat},{lon});
+    );
+    out center 30;
+    """
+    try:
+        res = requests.post(overpass_url, data={"data": query}, timeout=14)
+        if res.status_code != 200:
+            return pd.DataFrame()
+        elements = res.json().get("elements", [])
+        rows = []
+        for el in elements:
+            center = el.get("center", {})
+            wlat, wlon = center.get("lat"), center.get("lon")
+            if wlat is None or wlon is None:
+                continue
+            tags = el.get("tags", {})
+            wtype = (tags.get("waterway") or tags.get("water") or "Water Body").title()
+            wname = tags.get("name") or f"Local {wtype} Channel"
+            dist_km = float(haversine_km(lat, lon, wlat, wlon))
+            if dist_km < 1.0:
+                pump_plan = "Direct suction hose (<1 km)"
+            elif dist_km < 3.5:
+                pump_plan = "1–2 relay water pumps (1–3.5 km)"
+            else:
+                pump_plan = "Water tanker / peat bore-well (>3.5 km)"
+            rows.append({
+                "Water Source": wname,
+                "Waterway Type": wtype,
+                "Distance (km)": round(dist_km, 2),
+                "Lat": float(wlat),
+                "Lon": float(wlon),
+                "Tactical Pump Setup": pump_plan,
+            })
+        if not rows:
+            return pd.DataFrame()
+        df = pd.DataFrame(rows).sort_values("Distance (km)")
+        # Keep unique named waterways first, plus closest unnamed canal if closer
+        named = df[~df["Water Source"].str.startswith("Local ")].drop_duplicates(subset=["Water Source"])
+        unnamed = df[df["Water Source"].str.startswith("Local ")].head(2)
+        combined = pd.concat([named, unnamed]).sort_values("Distance (km)").head(6)
+        return combined.reset_index(drop=True)
+    except Exception:
+        return pd.DataFrame()
 
 def assign_tier(risk, cuts):
     risk = np.asarray(risk, dtype=float)
@@ -690,7 +781,6 @@ def render_map(day, ctx, islands, live_df, sipongi_csv_df, lang):
             "stier": live_df.get("sipongi_tier", "High (80–100%)").astype(str),
         }).dropna(subset=["latitude", "longitude"])
 
-        # Color-code by official SiPongi+ Kemenhut confidence tiers (Red / Yellow / Green)
         live_plot["r"] = np.where(live_plot["stier"].str.startswith("High"), 255,
                          np.where(live_plot["stier"].str.startswith("Medium"), 255, 16))
         live_plot["g"] = np.where(live_plot["stier"].str.startswith("High"), 23,
@@ -768,7 +858,7 @@ def render_map(day, ctx, islands, live_df, sipongi_csv_df, lang):
 
 def render_check(day, ctx, lang):
     st.subheader(t("check_title", lang))
-    st.caption("Select any major city or enter coordinates to see a plain-language breakdown of local fire danger.")
+    st.caption("Select any major city or enter coordinates to inspect local fire danger, underlying causes, and the nearest water intake for firefighting pumps.")
 
     place = st.selectbox(t("check_place", lang), list(PLACES.keys()))
     if PLACES[place] is None:
@@ -808,6 +898,80 @@ def render_check(day, ctx, lang):
         f"<a href='{SIPONGI_URL}' target='_blank' style='color:#FDBA74;text-decoration:underline;font-weight:600;'>Verify Manggala Agni Ground Report on SiPongi+ ↗</a></div>",
         unsafe_allow_html=True
     )
+
+    # Geospatial Water-Source Scanner (OpenStreetMap Hydrography + Basin Fallback)
+    st.markdown("#### 💧 Nearest Water Sources for Firefighting Pumps (Geospatial Hydrography)")
+    with st.spinner("Scanning OpenStreetMap rivers, peatland canals & reservoirs within 15 km..."):
+        water_df = find_nearest_water_sources_osm(float(row["lat"]), float(row["lon"]), radius_m=15000)
+
+    if not water_df.empty:
+        top_w = water_df.iloc[0]
+        st.markdown(
+            f"<div class='water-banner'>💧 <b>Primary Water Intake:</b> <b>{top_w['Water Source']}</b> ({top_w['Waterway Type']}) — "
+            f"<b>{top_w['Distance (km)']} km away</b> · Recommended Setup: <b>{top_w['Tactical Pump Setup']}</b></div>",
+            unsafe_allow_html=True
+        )
+        w_col1, w_col2 = st.columns([1.25, 1])
+        with w_col1:
+            st.dataframe(water_df.drop(columns=["Lat", "Lon"]), use_container_width=True, hide_index=True)
+        with w_col2:
+            # Tactical Mini-Map showing Fire Sector (Orange) connected to Water Sources (Cyan/Blue)
+            fire_pt = pd.DataFrame([{"lat": float(row["lat"]), "lon": float(row["lon"]), "label": f"🔥 Target Sector: {friendly_loc}"}])
+            line_df = pd.DataFrame([{
+                "start_lon": float(row["lon"]),
+                "start_lat": float(row["lat"]),
+                "end_lon": float(top_w["Lon"]),
+                "end_lat": float(top_w["Lat"]),
+            }])
+            water_df["tooltip"] = "💧 " + water_df["Water Source"] + " (" + water_df["Distance (km)"].astype(str) + " km)\n" + water_df["Tactical Pump Setup"]
+
+            w_layers = [
+                pdk.Layer(
+                    "LineLayer",
+                    data=line_df,
+                    get_source_position=["start_lon", "start_lat"],
+                    get_target_position=["end_lon", "end_lat"],
+                    get_color=[56, 189, 248, 220],
+                    get_width=4,
+                ),
+                pdk.Layer(
+                    "ScatterplotLayer",
+                    data=water_df,
+                    get_position=["Lon", "Lat"],
+                    get_fill_color=[56, 189, 248, 240],
+                    get_line_color=[255, 255, 255, 220],
+                    stroked=True,
+                    line_width_min_pixels=1.5,
+                    get_radius=900,
+                    radius_min_pixels=6,
+                    radius_max_pixels=14,
+                    pickable=True,
+                ),
+                pdk.Layer(
+                    "ScatterplotLayer",
+                    data=fire_pt,
+                    get_position=["lon", "lat"],
+                    get_fill_color=[239, 68, 68, 245],
+                    get_line_color=[255, 255, 255, 255],
+                    stroked=True,
+                    line_width_min_pixels=2,
+                    get_radius=1400,
+                    radius_min_pixels=8,
+                    radius_max_pixels=18,
+                    pickable=True,
+                ),
+            ]
+            w_deck = pdk.Deck(
+                layers=w_layers,
+                initial_view_state=pdk.ViewState(latitude=float(row["lat"]), longitude=float(row["lon"]), zoom=10.2),
+                map_provider="carto",
+                map_style="dark",
+                tooltip={"text": "{tooltip}", "style": {"backgroundColor": "#111815", "color": "#F9FAFB", "border": "1px solid #38BDF8"}}
+            )
+            st.pydeck_chart(w_deck, use_container_width=True, height=235)
+    else:
+        b_name, b_type, b_dist, _, _ = nearest_major_basin(float(row["lat"]), float(row["lon"]))
+        st.info(f"💧 **Nearest Major Basin:** **{b_name}** ({b_type}) — ~{b_dist} km away. Deploy mobile water tankers or peat bore-wells (*sumur bor*).")
 
     st.markdown(f"#### {t('check_causes', lang)}")
     a, b = st.columns(2)
@@ -850,12 +1014,13 @@ def render_command_center(day, ctx, islands, lang):
     with c_input:
         available_teams = st.number_input(t("cc_teams_avail", lang), min_value=1, max_value=1000, value=60)
 
-    with st.spinner("Optimizing squad dispatch routes..."):
+    with st.spinner("Optimizing squad dispatch routes & water intake points..."):
         view = view[view["risk"] >= view["risk"].quantile(0.80)]
         top_view = view.nlargest(available_teams * 3, "risk")
         contrib = explain_rows(ctx["model"], top_view, ctx["features"])
 
         deploy_list = []
+        water_pins = []
         teams_left = available_teams
 
         for idx, row in top_view.iterrows():
@@ -877,25 +1042,32 @@ def render_command_center(day, ctx, islands, lang):
             teams_to_send = min(needed_teams, teams_left)
             action = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "")
             place_label = nearest_place_name(row["lat"], row["lon"])
+            w_name, w_type, w_dist, w_lat, w_lon = nearest_major_basin(float(row["lat"]), float(row["lon"]))
 
             deploy_list.append({
                 "Location": place_label,
                 "Island": row["island"],
-                "Coordinates": fmt_coord(row["lat"], row["lon"]),
                 "Lat": float(row["lat"]),
                 "Lon": float(row["lon"]),
                 t("risk_score", lang): f"{row['risk']*100:.0f}%",
                 t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
+                "Nearest Water Basin": f"{w_name} (~{w_dist} km)",
                 t("priority", lang): round(float(priority_score), 2),
                 t("teams_sent", lang): f"{teams_to_send} Squads ({teams_to_send * BNPB_PERSONNEL_PER_REGU} staff)",
                 t("action", lang): action,
                 "SiPongi+ Portal": SIPONGI_URL
             })
+            water_pins.append({
+                "Water Basin": w_name,
+                "Type": w_type,
+                "WLat": float(w_lat),
+                "WLon": float(w_lon),
+            })
             teams_left -= teams_to_send
 
         deployed = available_teams - teams_left
         if deployed > 0:
-            st.success(f"✅ **Dispatch Plan Ready:** **{deployed} Squads ({deployed * BNPB_PERSONNEL_PER_REGU:,} firefighters)** assigned to **{len(deploy_list)} priority locations**.")
+            st.success(f"✅ **Dispatch Plan Ready:** **{deployed} Squads ({deployed * BNPB_PERSONNEL_PER_REGU:,} firefighters)** assigned to **{len(deploy_list)} priority locations** with mapped water intake basins.")
         else:
             st.info("ℹ️ **All clear:** No zones exceed the 30% fire danger threshold today. Keep squads on standby.")
 
@@ -920,10 +1092,13 @@ def render_command_center(day, ctx, islands, lang):
         )
         st.caption(t("cc_deploy_caption", lang))
 
-        st.markdown(f"#### {t('cc_deploy_table', lang)} Map")
-        df["tooltip"] = "🚒 " + df["Location"] + "\n" + df[t("teams_sent", lang)] + "\nFire Chance: " + df[t("risk_score", lang)]
+        st.markdown(f"#### {t('cc_deploy_table', lang)} Map (🟠 Squad Targets · 🔵 Water Intake Basins)")
+        df["tooltip"] = "🚒 " + df["Location"] + "\n" + df[t("teams_sent", lang)] + "\n💧 " + df["Nearest Water Basin"]
 
-        map_layer = pdk.Layer(
+        w_df = pd.DataFrame(water_pins).drop_duplicates(subset=["Water Basin"])
+        w_df["tooltip"] = "💧 WATER INTAKE BASIN\n" + w_df["Water Basin"] + " (" + w_df["Type"] + ")"
+
+        fire_layer = pdk.Layer(
             "ScatterplotLayer",
             data=df,
             get_position=["Lon", "Lat"],
@@ -937,21 +1112,35 @@ def render_command_center(day, ctx, islands, lang):
             pickable=True
         )
 
+        water_layer = pdk.Layer(
+            "ScatterplotLayer",
+            data=w_df,
+            get_position=["WLon", "WLat"],
+            get_fill_color=[56, 189, 248, 220],
+            get_line_color=[255, 255, 255, 220],
+            stroked=True,
+            line_width_min_pixels=1.5,
+            get_radius=14000,
+            radius_min_pixels=5,
+            radius_max_pixels=16,
+            pickable=True
+        )
+
         map_deck = pdk.Deck(
-            layers=[map_layer],
+            layers=[water_layer, fire_layer],
             initial_view_state=pdk.ViewState(latitude=-1.2, longitude=108.5, zoom=4.5),
             map_provider="carto",
             map_style="dark",
             tooltip={
                 "text": "{tooltip}",
-                "style": {"backgroundColor": "#111815", "color": "white", "border": "1px solid #FF5722"}
+                "style": {"backgroundColor": "#111815", "color": "white", "border": "1px solid #38BDF8"}
             }
         )
         st.pydeck_chart(map_deck, use_container_width=True, height=460)
 
 def render_list(day, ctx, islands, lang):
     st.subheader(t("list_title", lang))
-    st.caption("Top highest-risk areas ranked in plain language with recommended field response and SiPongi+ ground verification.")
+    st.caption("Top highest-risk areas ranked in plain language with nearest water intake basin and SiPongi+ ground verification.")
     view = day[day["island"].isin(islands)]
     if view.empty:
         st.info("No zones to display.")
@@ -964,6 +1153,7 @@ def render_list(day, ctx, islands, lang):
     for rank, (idx, row) in enumerate(top.iterrows(), start=1):
         up, _ = top_factors(contrib.loc[idx], row)
         dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "Routine monitoring.")
+        w_name, _, w_dist, _, _ = nearest_major_basin(float(row["lat"]), float(row["lon"]))
 
         records.append({
             "Rank": rank,
@@ -972,6 +1162,7 @@ def render_list(day, ctx, islands, lang):
             "Island": row["island"],
             t("risk_score", lang): f"{row['risk']*100:.0f}%",
             t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
+            "Nearest Water Intake": f"{w_name} (~{w_dist} km)",
             t("action", lang): dynamic_advice,
             "SiPongi+ Portal": SIPONGI_URL
         })
@@ -991,10 +1182,10 @@ def render_list(day, ctx, islands, lang):
 def render_about(lang):
     st.subheader(t("about_title", lang))
     st.markdown(
-        "**Jagawana AI** bridges predictive machine learning with Indonesia's national forest fire monitoring infrastructure (**SiPongi+ Kemenhut** & **BNPB Manggala Agni**):\n"
+        "**Jagawana AI** bridges predictive machine learning with Indonesia's national forest fire monitoring infrastructure (**SiPongi+ Kemenhut**, **BNPB Manggala Agni**, and **OpenStreetMap Hydrography**):\n"
         "1. **7-Day Early Warning:** Forecasts where fire hotspots are likely to ignite over the next 7 days across Sumatra and Kalimantan.\n"
         "2. **SiPongi+ Kemenhut Alignment:** Synchronizes live detections across NASA-SNPP (VIIRS), NASA-NOAA20, NASA-NOAA21, and NASA-TERRA/AQUA (MODIS) using official Kemenhut confidence tiers (`Low 0–29%`, `Medium 30–79%`, `High 80–100%`).\n"
-        "3. **Smart Squad Dispatch:** Recommends exactly how many Manggala Agni / BPBD firefighting squads (Regu) and water pumps to send to each location."
+        "3. **Geospatial Water-Intake & Squad Dispatch:** Identifies the nearest rivers, peatland canals (*sekat kanal*), and reservoirs within 15 km so field squads know whether to use direct suction hoses, relay pumps, or water tankers."
     )
 
     c1, c2, c3, c4 = st.columns(4)
@@ -1003,12 +1194,12 @@ def render_about(lang):
     c3.markdown("<div class='kpi-card' style='border-top:3px solid #FF5722;'><div class='kpi-label'>PR-AUC Score</div><div class='kpi-value' style='color:#FF5722;'>0.683</div><div class='kpi-sub'>vs. 0.523 baseline</div></div>", unsafe_allow_html=True)
     c4.markdown("<div class='kpi-card' style='border-top:3px solid #FACC15;'><div class='kpi-label'>Cross-Island Accuracy</div><div class='kpi-value' style='color:#FACC15;'>0.671</div><div class='kpi-sub'>Sumatra → Kalimantan</div></div>", unsafe_allow_html=True)
 
-    st.markdown("### Satellite & Government Data Feeds")
+    st.markdown("### Satellite, Hydrography & Government Data Feeds")
     st.markdown(
         "- **SiPongi+ Kemenhut (`sipongi.gakkum.kehutanan.go.id`):** Official Indonesian Ministry of Forestry hotspot confidence tiers, Manggala Agni field verification workflows, and CSV ground-truth ingestion.\n"
+        "- **OpenStreetMap Overpass Hydrography + Indonesian River Basins:** Real-time spatial search (15 km radius) for rivers, peatland canals, lakes, and reservoirs.\n"
         "- **NASA FIRMS (VIIRS SNPP, NOAA-20, NOAA-21, MODIS):** Real-time thermal satellite fire detections.\n"
-        "- **NASA POWER:** Daily rainfall, temperature, relative humidity, and wind speed.\n"
-        "- **GFW / BRGM Indonesia:** Regency-level peatland boundary maps."
+        "- **NASA POWER & GFW/BRGM:** Daily rainfall, temperature, relative humidity, wind speed, and peatland boundaries."
     )
 
 # ------------------------------------------------------------------------ main
@@ -1104,9 +1295,21 @@ def main():
             border-left: 5px solid #FF5722;
             border-radius: 10px;
             padding: 14px 18px;
-            margin-bottom: 14px;
+            margin-bottom: 12px;
             font-size: 0.95rem;
             color: #FFF7ED;
+        }
+
+        /* Water Intake Banner */
+        .water-banner {
+            background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(14, 165, 233, 0.08));
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            border-left: 5px solid #38BDF8;
+            border-radius: 10px;
+            padding: 13px 18px;
+            margin-bottom: 12px;
+            font-size: 0.93rem;
+            color: #E0F2FE;
         }
 
         /* Factor Cards */
