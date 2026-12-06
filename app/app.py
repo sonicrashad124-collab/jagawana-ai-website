@@ -1,4 +1,4 @@
-"""Jagawana AI - Early Warning & Tactical Dispatch Command (Sumatra & Kalimantan).
+"""Jagawana AI - Early Warning, Water-Intake Hydrography & Firefighting Dispatch Command.
 
 Run from the project folder:
     python -m streamlit run app\\app.py
@@ -43,8 +43,7 @@ TIER_HEX = {
     "Lower": "#10B981",
 }
 
-SIPONGI_URL = "https://sipongi.gakkum.kehutanan.go.id/"
-DEFAULT_DATE = "2024-09-15"
+SIPONGI_URL = "https://sipongi.gakkum.kehutanan.go.id/sebaran-titik-panas"
 MAX_DISTANCE_KM = 65.0
 
 BNPB_TOTAL_PERSONNEL = 71878
@@ -132,8 +131,9 @@ TEXT = {
         "sidebar_lang": "Select Language / Pilih Bahasa",
         "sidebar_hist": "📅 Date & Region",
         "sidebar_date": "Forecast Date",
-        "sidebar_help": "Select any date for the 7-day fire danger forecast.",
+        "sidebar_help": "Select any date up to today. Live 24h satellite fires are real-time; model grid snaps to nearest modeled date.",
         "sidebar_islands": "Islands to Monitor",
+        "island_unit": "Islands Monitored",
         "map_tab": "🗺️ Risk Map",
         "map_show_grid": "7-Day Risk Zones",
         "map_show_live": "Live Fires (24h)",
@@ -197,6 +197,7 @@ TEXT = {
         "col_alert": "Alert",
         "chart_xlabel": "← Safer / Lower Risk          |          Higher Fire Danger →",
         "chart_title": "Key Drivers of Local Fire Risk",
+        "footer_rights": "All Rights Reserved",
     },
     "ID": {
         "title": "Jagawana AI",
@@ -213,8 +214,9 @@ TEXT = {
         "sidebar_lang": "Pilih Bahasa / Select Language",
         "sidebar_hist": "📅 Tanggal & Wilayah",
         "sidebar_date": "Tanggal Prakiraan",
-        "sidebar_help": "Pilih tanggal untuk melihat prakiraan bahaya karhutla 7 hari ke depan.",
+        "sidebar_help": "Pilih tanggal hingga hari ini. Titik api satelit 24 jam bersifat real-time; grid model menyesuaikan tanggal terdekat.",
         "sidebar_islands": "Pulau yang Dipantau",
+        "island_unit": "Pulau Dipantau",
         "map_tab": "🗺️ Peta Risiko",
         "map_show_grid": "Zona Risiko 7-Hari",
         "map_show_live": "Titik Api Live (24 Jam)",
@@ -278,6 +280,7 @@ TEXT = {
         "col_alert": "Status",
         "chart_xlabel": "← Lebih Aman / Risiko Rendah      |      Bahaya Kebakaran Tinggi →",
         "chart_title": "Faktor Utama Pendorong Risiko Kebakaran",
+        "footer_rights": "Hak Cipta Dilindungi",
     }
 }
 
@@ -441,14 +444,10 @@ def nearest_major_basin(lat, lon):
     return best_name, best_type, round(best_dist, 1), best_lat, best_lon
 
 def estimate_haze_trajectory(row, lang="EN"):
-    """Computes downwind smoke drift direction, plume reach, and affected downwind cities
-    based on seasonal Southeast Asian monsoon wind vectors and local wind speed."""
     lat, lon = float(row["lat"]), float(row["lon"])
     wind_ms = float(row.get("wind_7d", 2.5))
     month = int(pd.Timestamp(row["date"]).month)
 
-    # May–Oct: Southeast Monsoon blows toward Northwest (azimuth ~315°)
-    # Nov–Apr: Northwest Monsoon blows toward Southeast (azimuth ~135°)
     if 5 <= month <= 10:
         bearing_deg = 315.0
         dir_label = "Barat Laut (NW)" if lang == "ID" else "Northwest (NW)"
@@ -461,7 +460,6 @@ def estimate_haze_trajectory(row, lang="EN"):
     target_lat = lat + (plume_km / 111.0) * np.cos(rad)
     target_lon = lon + (plume_km / (111.0 * np.cos(np.radians(lat)))) * np.sin(rad)
 
-    # Find closest downwind population center along the smoke trajectory
     downwind_city, best_d = "", 1e9
     for cname, clat, clon in REFERENCE_CITIES:
         d_from_fire = float(haversine_km(lat, lon, clat, clon))
@@ -484,8 +482,6 @@ def estimate_haze_trajectory(row, lang="EN"):
         "direction": dir_label,
         "plume_km": plume_km,
         "downwind_city": downwind_city,
-        "target_lat": float(target_lat),
-        "target_lon": float(target_lon),
         "summary": summary,
         "health_action": health_action,
     }
@@ -816,6 +812,8 @@ def render_map(day, ctx, islands, live_df, sipongi_csv_df, lang):
     live_count = len(live_df) if (live_df is not None and not live_df.empty) else 0
     high_conf_live = int((live_df["sipongi_tier"] == "High (80–100%)").sum()) if (live_df is not None and not live_df.empty and "sipongi_tier" in live_df.columns) else 0
     date_label = pd.Timestamp(day["date"].iloc[0]).strftime("%d %B %Y")
+    n_islands = len(islands)
+    island_str = f"{n_islands} {'Pulau' if lang == 'ID' else 'Islands'} ({', '.join(islands)})"
 
     valid_geo = view[view["lat"].between(-11, 6) & view["lon"].between(94, 120)]
     if crit_count > 0 and not valid_geo.empty:
@@ -825,26 +823,26 @@ def render_map(day, ctx, islands, live_df, sipongi_csv_df, lang):
         briefing_color = "#EF4444"
         if lang == "ID":
             briefing_text = (
-                f"<b>Prakiraan 7-Hari ({date_label}):</b> Terdeteksi <b>{crit_count} zona bahaya kritis</b> dan <b>{high_count} zona siaga tinggi</b> "
-                f"di {', '.join(islands)}. Risiko tertinggi di <b>{top_place}</b> ({top_row['risk']*100:.0f}% peluang api) dengan arah sebaran asap ke <b>{haze['downwind_city']}</b>. "
+                f"<b>Prakiraan 7-Hari ({date_label}) · {island_str}:</b> Terdeteksi <b>{crit_count} zona bahaya kritis</b> dan <b>{high_count} zona siaga tinggi</b>. "
+                f"Risiko tertinggi di <b>{top_place}</b> ({top_row['risk']*100:.0f}% peluang api) dengan arah sebaran asap ke <b>{haze['downwind_city']}</b>. "
                 f"<b>{live_count} titik panas satelit</b> ({high_conf_live} tingkat kepercayaan tinggi SiPongi+) dalam 24 jam terakhir."
             )
         else:
             briefing_text = (
-                f"<b>7-Day Outlook ({date_label}):</b> <b>{crit_count} critical danger zones</b> and <b>{high_count} high-alert zones</b> "
-                f"across {', '.join(islands)}. Peak risk at <b>{top_place}</b> ({top_row['risk']*100:.0f}% fire probability) with smoke drifting toward <b>{haze['downwind_city']}</b>. "
+                f"<b>7-Day Outlook ({date_label}) · {island_str}:</b> <b>{crit_count} critical danger zones</b> and <b>{high_count} high-alert zones</b>. "
+                f"Peak risk at <b>{top_place}</b> ({top_row['risk']*100:.0f}% fire probability) with smoke drifting toward <b>{haze['downwind_city']}</b>. "
                 f"<b>{live_count} active satellite hotspots</b> ({high_conf_live} High-Confidence SiPongi+ tier) in past 24h."
             )
     else:
         briefing_color = "#10B981"
         if lang == "ID":
             briefing_text = (
-                f"<b>Prakiraan 7-Hari ({date_label}):</b> Tingkat bahaya kebakaran terpantau terkendali di {', '.join(islands)}. "
+                f"<b>Prakiraan 7-Hari ({date_label}) · {island_str}:</b> Tingkat bahaya kebakaran terpantau terkendali. "
                 f"<b>{live_count} titik panas satelit</b> ({high_conf_live} tingkat kepercayaan tinggi SiPongi+) terdeteksi dalam 24 jam terakhir."
             )
         else:
             briefing_text = (
-                f"<b>7-Day Outlook ({date_label}):</b> Fire danger is moderate across {', '.join(islands)}. "
+                f"<b>7-Day Outlook ({date_label}) · {island_str}:</b> Fire danger is moderate. "
                 f"<b>{live_count} active satellite hotspots</b> ({high_conf_live} High-Confidence SiPongi+ tier) in past 24h."
             )
 
@@ -1065,7 +1063,6 @@ def render_check(day, ctx, lang):
         unsafe_allow_html=True
     )
 
-    # Downwind Smoke & Public Health Advisory
     st.markdown(f"#### {t('haze_hdr', lang)}")
     st.markdown(
         f"<div class='haze-banner'>🌫️ <b>{haze['summary']}</b><br>"
@@ -1073,7 +1070,6 @@ def render_check(day, ctx, lang):
         unsafe_allow_html=True
     )
 
-    # Geospatial Water-Source Scanner
     st.markdown(f"#### {t('water_hdr', lang)}")
     spinner_txt = "Memindai sungai, kanal gambut & embung dalam radius 15 km..." if lang == "ID" else "Scanning rivers, peatland canals & reservoirs within 15 km..."
     with st.spinner(spinner_txt):
@@ -1272,7 +1268,6 @@ def render_command_center(day, ctx, islands, lang):
                 "SiPongi+": st.column_config.LinkColumn("SiPongi+", display_text=link_lbl)
             }
         )
-        st.caption(t("cc_deploy_caption", lang))
 
         st.markdown(f"#### {t('cc_deploy_table', lang)} {t('cc_map_legend', lang)}")
         df["tooltip"] = "🚒 " + df[t("col_location", lang)] + "\n" + df[t("teams_sent", lang)] + "\n💧 " + df[t("col_water", lang)] + "\n🌫️ " + df[t("col_haze", lang)]
@@ -1587,6 +1582,26 @@ def main():
             color: #FF8A65 !important;
             border: 1px solid rgba(255, 87, 34, 0.45) !important;
         }
+
+        /* Footer */
+        .jagawana-footer {
+            margin-top: 28px;
+            padding: 16px 22px;
+            border-top: 1px solid rgba(255, 255, 255, 0.09);
+            background: linear-gradient(180deg, rgba(13, 19, 17, 0.65), rgba(9, 13, 12, 0.95));
+            border-radius: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 0.82rem;
+            color: #9CA3AF;
+        }
+        .jagawana-footer strong {
+            color: #F3F4F6;
+            font-weight: 600;
+        }
         </style>
     """, unsafe_allow_html=True)
 
@@ -1656,18 +1671,26 @@ def main():
         st.caption("Sumber: SIPONGI+ KEMENHUT")
 
     st.sidebar.header(t("sidebar_hist", lang))
-    default = min(max(pd.Timestamp(DEFAULT_DATE), dates[0]), dates[-1])
+    today_date = pd.Timestamp.today().date()
+    max_selectable_date = max(dates[-1].date(), today_date)
+    default_date = min(dates[-1].date(), max_selectable_date)
     picked = st.sidebar.date_input(
         t("sidebar_date", lang),
-        value=default.date(),
+        value=default_date,
         min_value=dates[0].date(),
-        max_value=dates[-1].date(),
+        max_value=max_selectable_date,
         help=t("sidebar_help", lang)
     )
     day_ts = nearest_date(dates, pd.Timestamp(picked))
 
-    selected_islands = st.sidebar.multiselect(t("sidebar_islands", lang), ["Sumatra", "Kalimantan"], default=["Sumatra", "Kalimantan"])
-    if not selected_islands: selected_islands = ["Sumatra", "Kalimantan"]
+    selected_islands = st.sidebar.multiselect(
+        t("sidebar_islands", lang),
+        ["Sumatra", "Kalimantan"],
+        default=["Sumatra", "Kalimantan"]
+    )
+    if not selected_islands:
+        selected_islands = ["Sumatra", "Kalimantan"]
+    st.sidebar.caption(f"📍 {len(selected_islands)} / 2 {t('island_unit', lang)}: {', '.join(selected_islands)}")
 
     day = data[data["date"] == day_ts].reset_index(drop=True)
 
@@ -1679,6 +1702,14 @@ def main():
     with tab_command: render_command_center(day, ctx, selected_islands, lang)
     with tab_list: render_list(day, ctx, selected_islands, lang)
     with tab_about: render_about(lang)
+
+    st.markdown(
+        f"<div class='jagawana-footer'>"
+        f"<div>© 2026 <strong>Jagawana AI</strong> · {t('footer_rights', lang)}</div>"
+        f"<div>Developed by <strong>Jin Woori &amp; Rashad Syaryf</strong> · <strong>Team Soaring Eagles</strong></div>"
+        f"</div>",
+        unsafe_allow_html=True
+    )
 
 if __name__ == "__main__":
     main()
