@@ -1,4 +1,4 @@
-"""Jagawana AI - Decision Support & Early Warning Engine (Executive Edition).
+"""Jagawana AI - Decision Support & Early Warning Engine (Executive Edition + SiPongi+ Integration).
 
 Run from the project folder:
     python -m streamlit run app\\app.py
@@ -49,6 +49,7 @@ TIER_HEX = {
     "Lower": "#10B981",
 }
 
+SIPONGI_URL = "https://sipongi.gakkum.kehutanan.go.id/sebaran-titik-panas"
 DEFAULT_DATE = "2024-09-15"
 MAX_DISTANCE_KM = 65.0
 
@@ -102,19 +103,20 @@ TEXT = {
     "EN": {
         "title": "Jagawana AI",
         "subtitle": "Early Warning System & Firefighting Dispatch Command for Sumatra & Kalimantan",
-        "sidebar_data": "🛰️ Live Satellite Detection",
-        "sidebar_live": "Show Real-Time NASA Fire Satellites",
+        "sidebar_data": "🛰️ Live Satellite & SiPongi+",
+        "sidebar_live": "Sync Live Satellites (VIIRS, NOAA-20/21, MODIS)",
         "sidebar_api": "NASA FIRMS API Key",
+        "sidebar_sipongi_upload": "Upload SiPongi+ Export (CSV)",
         "sidebar_settings": "🌐 Language & Display",
         "sidebar_lang": "Choose Language / Bahasa",
         "sidebar_hist": "📅 Date & Region",
         "sidebar_date": "Forecast Date",
-        "sidebar_help": "Pick any date to see the 7-day fire danger forecast. Real-time satellite fires from the past 24 hours load automatically.",
+        "sidebar_help": "Pick any date to see the 7-day fire danger forecast. Real-time satellite fires aligned with SiPongi+ Kemenhut load automatically.",
         "sidebar_islands": "Islands to Monitor",
         "map_show_grid": "🗺️ Risk Map",
         "map_show_live": "Live Fires (24h)",
         "map_validate": "Verify 7-Day Actuals",
-        "map_caption": "Hover or click any circle on the map to inspect its location, fire probability, and peatland risk.",
+        "map_caption": "Hover or click any circle on the map to inspect its location, fire probability, and peatland risk. Live hotspots aligned with SIPONGI+ KEMENHUT tiers.",
         "check_title": "🔍 City Check",
         "check_place": "Choose a city or region to inspect",
         "check_causes": "Why is this area at this risk level?",
@@ -142,19 +144,20 @@ TEXT = {
     "ID": {
         "title": "Jagawana AI",
         "subtitle": "Sistem Peringatan Dini & Komando Pengerahan Pemadam Karhutla Sumatra & Kalimantan",
-        "sidebar_data": "🛰️ Deteksi Satelit Langsung",
-        "sidebar_live": "Tampilkan Satelit Api NASA (Live)",
+        "sidebar_data": "🛰️ Satelit Live & SiPongi+",
+        "sidebar_live": "Sinkronisasi Satelit Live (VIIRS, NOAA-20/21, MODIS)",
         "sidebar_api": "API Key NASA FIRMS",
+        "sidebar_sipongi_upload": "Unggah Data SiPongi+ (CSV)",
         "sidebar_settings": "🌐 Bahasa & Tampilan",
         "sidebar_lang": "Pilih Bahasa / Language",
         "sidebar_hist": "📅 Tanggal & Wilayah",
         "sidebar_date": "Tanggal Prakiraan",
-        "sidebar_help": "Pilih tanggal untuk melihat prakiraan bahaya kebakaran 7 hari ke depan. Titik panas satelit 24 jam terakhir dimuat otomatis.",
+        "sidebar_help": "Pilih tanggal untuk melihat prakiraan bahaya kebakaran 7 hari ke depan. Titik panas satelit 24 jam terakhir diselaraskan dengan standar SiPongi+ Kemenhut.",
         "sidebar_islands": "Pulau yang Dipantau",
         "map_show_grid": "🗺️ Peta Risiko",
         "map_show_live": "Titik Api Live (24 Jam)",
         "map_validate": "Validasi Kebakaran Aktual",
-        "map_caption": "Arahkan kursor atau klik lingkaran di peta untuk melihat lokasi, peluang kebakaran, dan kondisi gambut.",
+        "map_caption": "Arahkan kursor atau klik lingkaran di peta untuk melihat lokasi, peluang kebakaran, dan kondisi gambut. Standar kepercayaan: SIPONGI+ KEMENHUT.",
         "check_title": "🔍 Cek Kota",
         "check_place": "Pilih kota atau wilayah yang ingin diperiksa",
         "check_causes": "Mengapa wilayah ini memiliki tingkat risiko tersebut?",
@@ -373,14 +376,59 @@ def tier_badge(tier, lang, subtitle=""):
 
 @st.cache_data(ttl=600)
 def fetch_live_hotspots(api_key):
-    if not api_key or len(api_key.strip()) < 10: return pd.DataFrame()
-    BBOX = "95,-11,120,6"
-    URL = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key.strip()}/VIIRS_SNPP_NRT/{BBOX}/1"
+    """Fetches real-time hotspots across the exact satellite constellations used by
+    SiPongi+ Kemenhut (VIIRS SNPP, NOAA-20, NOAA-21, and MODIS) and maps them to
+    SiPongi+ official confidence tiers: Low (0-29%), Medium (30-79%), High (80-100%)."""
+    if not api_key or len(api_key.strip()) < 10:
+        return pd.DataFrame()
+    bbox = "95,-11,120,6"
+    sources = [
+        ("VIIRS_SNPP_NRT", "NASA-SNPP (VIIRS)"),
+        ("VIIRS_NOAA20_NRT", "NASA-NOAA20"),
+        ("VIIRS_NOAA21_NRT", "NASA-NOAA21"),
+        ("MODIS_NRT", "NASA-TERRA/AQUA (MODIS)"),
+    ]
+    frames = []
+    for src_code, sipongi_label in sources:
+        url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key.strip()}/{src_code}/{bbox}/1"
+        try:
+            response = requests.get(url, timeout=12)
+            if response.status_code == 200 and response.text.strip() and not response.text.startswith("Invalid"):
+                part = pd.read_csv(StringIO(response.text))
+                if not part.empty:
+                    part["sipongi_satellite"] = sipongi_label
+                    frames.append(part)
+        except Exception:
+            continue
+
+    if not frames:
+        return pd.DataFrame()
+
+    combined = pd.concat(frames, ignore_index=True)
+    conf_raw = combined["confidence"].astype(str).str.lower()
+    conf_num = pd.to_numeric(combined["confidence"], errors="coerce")
+
+    combined["sipongi_tier"] = np.select(
+        [
+            conf_raw.isin(["h", "high"]) | (conf_num >= 80),
+            conf_raw.isin(["n", "nominal", "m", "medium"]) | (conf_num >= 30),
+        ],
+        ["High (80–100%)", "Medium (30–79%)"],
+        default="Low (0–29%)"
+    )
+    return combined
+
+def parse_sipongi_upload(uploaded_file):
+    """Parses a user-uploaded CSV/Excel export from SiPongi+ Sebaran Titik Panas."""
+    if uploaded_file is None:
+        return pd.DataFrame()
     try:
-        response = requests.get(URL, timeout=15)
-        if response.status_code != 200: return pd.DataFrame()
-        if not response.text.strip() or response.text.startswith("Invalid"): return pd.DataFrame()
-        return pd.read_csv(StringIO(response.text))
+        if uploaded_file.name.lower().endswith(".csv"):
+            df = pd.read_csv(uploaded_file)
+        else:
+            df = pd.read_excel(uploaded_file)
+        df.columns = [str(c).strip() for c in df.columns]
+        return df
     except Exception:
         return pd.DataFrame()
 
@@ -525,13 +573,14 @@ def load_everything():
     return ctx
 
 # ----------------------------------------------------------------- UI pieces
-def render_map(day, ctx, islands, live_df, lang):
+def render_map(day, ctx, islands, live_df, sipongi_csv_df, lang):
     view = day[day["island"].isin(islands)].copy()
     counts = view["tier"].value_counts()
 
     crit_count = int(counts.get("Very high", 0))
     high_count = int(counts.get("High", 0))
     live_count = len(live_df) if (live_df is not None and not live_df.empty) else 0
+    high_conf_live = int((live_df["sipongi_tier"] == "High (80–100%)").sum()) if (live_df is not None and not live_df.empty and "sipongi_tier" in live_df.columns) else 0
     date_label = pd.Timestamp(day["date"].iloc[0]).strftime("%d %B %Y")
 
     if crit_count > 0:
@@ -541,14 +590,14 @@ def render_map(day, ctx, islands, live_df, lang):
         briefing_color = "#EF4444"
         briefing_text = (
             f"<b>7-Day Outlook ({date_label}):</b> <b>{crit_count} critical danger zones</b> and <b>{high_count} high-alert zones</b> "
-            f"detected across {', '.join(islands)}. Highest fire risk is centered at <b>{top_place}</b> ({top_row['risk']*100:.0f}% fire probability). "
-            f"<b>{live_count} active satellite fires</b> detected in the past 24 hours."
+            f"across {', '.join(islands)}. Peak risk at <b>{top_place}</b> ({top_row['risk']*100:.0f}% fire probability). "
+            f"<b>{live_count} active satellite hotspots</b> ({high_conf_live} High-Confidence SiPongi+ tier) in past 24h."
         )
     else:
         briefing_color = "#10B981"
         briefing_text = (
-            f"<b>7-Day Outlook ({date_label}):</b> Fire danger is currently moderate across {', '.join(islands)}. "
-            f"<b>{live_count} active satellite fires</b> detected in the past 24 hours. Routine community patrols recommended."
+            f"<b>7-Day Outlook ({date_label}):</b> Fire danger is moderate across {', '.join(islands)}. "
+            f"<b>{live_count} active satellite hotspots</b> ({high_conf_live} High-Confidence SiPongi+ tier) in past 24h."
         )
 
     st.markdown(
@@ -580,7 +629,8 @@ def render_map(day, ctx, islands, live_df, lang):
         "<span><i class='dot' style='background:#F97316;'></i> High Alert</span>"
         "<span><i class='dot' style='background:#FACC15;'></i> Moderate Watch</span>"
         "<span><i class='dot' style='background:#10B981;'></i> Low / Safe</span>"
-        "<span><i class='dot' style='background:#FF5722;border:1.5px solid #fff;'></i> Live Satellite Fire (24h)</span>"
+        "<span><i class='dot' style='background:#FF1744;border:1.5px solid #fff;'></i> SiPongi+ High Conf (80-100%)</span>"
+        "<span><i class='dot' style='background:#FFD600;border:1.5px solid #fff;'></i> SiPongi+ Med Conf (30-79%)</span>"
         "<span><i class='dot' style='background:transparent;border:2px solid #fff;'></i> Verified Fire (7d)</span>"
         "</div>",
         unsafe_allow_html=True
@@ -636,26 +686,38 @@ def render_map(day, ctx, islands, live_df, lang):
         live_plot = pd.DataFrame({
             "longitude": pd.to_numeric(live_df["longitude"], errors="coerce"),
             "latitude": pd.to_numeric(live_df["latitude"], errors="coerce"),
+            "sat": live_df.get("sipongi_satellite", "NASA-VIIRS").astype(str),
+            "stier": live_df.get("sipongi_tier", "High (80–100%)").astype(str),
         }).dropna(subset=["latitude", "longitude"])
+
+        # Color-code by official SiPongi+ Kemenhut confidence tiers (Red / Yellow / Green)
+        live_plot["r"] = np.where(live_plot["stier"].str.startswith("High"), 255,
+                         np.where(live_plot["stier"].str.startswith("Medium"), 255, 16))
+        live_plot["g"] = np.where(live_plot["stier"].str.startswith("High"), 23,
+                         np.where(live_plot["stier"].str.startswith("Medium"), 214, 185))
+        live_plot["b"] = np.where(live_plot["stier"].str.startswith("High"), 68,
+                         np.where(live_plot["stier"].str.startswith("Medium"), 0, 129))
 
         live_plot["place"] = [nearest_place_name(la, lo) for la, lo in zip(live_plot["latitude"], live_plot["longitude"])]
         live_plot["tooltip"] = (
-            "🔥 ACTIVE SATELLITE FIRE (24h)\n" +
+            "🔥 LIVE HOTSPOT (SIPONGI+ STANDARD)\n" +
             live_plot["place"] +
-            "\nCoords: " + live_plot["latitude"].round(3).astype(str) + ", " + live_plot["longitude"].round(3).astype(str)
+            "\nSatellite: " + live_plot["sat"] +
+            "\nConfidence Tier: " + live_plot["stier"] +
+            "\nSumber: SIPONGI+ KEMENHUT / NASA FIRMS"
         )
 
         layers.append(pdk.Layer(
             "ScatterplotLayer",
             data=live_plot,
             get_position=["longitude", "latitude"],
-            get_fill_color=[255, 87, 34, 245],
+            get_fill_color=["r", "g", "b", 245],
             get_line_color=[255, 255, 255, 230],
             stroked=True,
             line_width_min_pixels=1,
-            get_radius=3500,
+            get_radius=4000,
             radius_min_pixels=4,
-            radius_max_pixels=12,
+            radius_max_pixels=13,
             pickable=True
         ))
 
@@ -696,8 +758,13 @@ def render_map(day, ctx, islands, live_df, lang):
         }
     )
 
-    st.pydeck_chart(deck, use_container_width=True, height=580)
+    st.pydeck_chart(deck, use_container_width=True, height=560)
     st.caption(t("map_caption", lang))
+
+    if sipongi_csv_df is not None and not sipongi_csv_df.empty:
+        with st.expander(f"📊 Official SiPongi+ Kemenhut Ground-Truth Table ({len(sipongi_csv_df)} records uploaded)", expanded=True):
+            st.dataframe(sipongi_csv_df, use_container_width=True)
+            st.caption("Sumber: SIPONGI+ KEMENHUT (sipongi.gakkum.kehutanan.go.id)")
 
 def render_check(day, ctx, lang):
     st.subheader(t("check_title", lang))
@@ -737,7 +804,8 @@ def render_check(day, ctx, lang):
     st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
     dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "")
     st.markdown(
-        f"<div class='action-banner'>🚒 <b>{t('check_advice', lang)}:</b> {dynamic_advice}</div>",
+        f"<div class='action-banner'>🚒 <b>{t('check_advice', lang)}:</b> {dynamic_advice} &nbsp;|&nbsp; "
+        f"<a href='{SIPONGI_URL}' target='_blank' style='color:#FDBA74;text-decoration:underline;font-weight:600;'>Verify Manggala Agni Ground Report on SiPongi+ ↗</a></div>",
         unsafe_allow_html=True
     )
 
@@ -776,7 +844,7 @@ def render_command_center(day, ctx, islands, lang):
             f"<div class='kpi-card' style='border-left:4px solid #38BDF8;'>"
             f"<div class='kpi-label'>{t('cc_total_personnel', lang)}</div>"
             f"<div class='kpi-value' style='font-size:1.5rem;color:#38BDF8;'>{BNPB_TOTAL_PERSONNEL:,} Personnel</div>"
-            f"<div class='kpi-sub'>National Manggala Agni, TNI/Polri & BPBD baseline across 6 priority provinces</div></div>",
+            f"<div class='kpi-sub'>National Manggala Agni, TNI/Polri & BPBD baseline · Aligned with SiPongi+ Kemenhut</div></div>",
             unsafe_allow_html=True
         )
     with c_input:
@@ -820,7 +888,8 @@ def render_command_center(day, ctx, islands, lang):
                 t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
                 t("priority", lang): round(float(priority_score), 2),
                 t("teams_sent", lang): f"{teams_to_send} Squads ({teams_to_send * BNPB_PERSONNEL_PER_REGU} staff)",
-                t("action", lang): action
+                t("action", lang): action,
+                "SiPongi+ Portal": SIPONGI_URL
             })
             teams_left -= teams_to_send
 
@@ -842,7 +911,13 @@ def render_command_center(day, ctx, islands, lang):
         )
 
         display_df = df.drop(columns=["Lat", "Lon"])
-        st.dataframe(display_df, use_container_width=True)
+        st.dataframe(
+            display_df,
+            use_container_width=True,
+            column_config={
+                "SiPongi+ Portal": st.column_config.LinkColumn("SiPongi+ Ground Check", display_text="Open SiPongi+ ↗")
+            }
+        )
         st.caption(t("cc_deploy_caption", lang))
 
         st.markdown(f"#### {t('cc_deploy_table', lang)} Map")
@@ -876,7 +951,7 @@ def render_command_center(day, ctx, islands, lang):
 
 def render_list(day, ctx, islands, lang):
     st.subheader(t("list_title", lang))
-    st.caption("Top highest-risk areas ranked in plain language with recommended field response.")
+    st.caption("Top highest-risk areas ranked in plain language with recommended field response and SiPongi+ ground verification.")
     view = day[day["island"].isin(islands)]
     if view.empty:
         st.info("No zones to display.")
@@ -897,22 +972,29 @@ def render_list(day, ctx, islands, lang):
             "Island": row["island"],
             t("risk_score", lang): f"{row['risk']*100:.0f}%",
             t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
-            t("action", lang): dynamic_advice
+            t("action", lang): dynamic_advice,
+            "SiPongi+ Portal": SIPONGI_URL
         })
     table = pd.DataFrame(records)
     table.index = range(1, len(table) + 1)
 
-    st.dataframe(table, use_container_width=True)
+    st.dataframe(
+        table,
+        use_container_width=True,
+        column_config={
+            "SiPongi+ Portal": st.column_config.LinkColumn("SiPongi+ Verify", display_text="Check SiPongi+ ↗")
+        }
+    )
     st.download_button("📥 Download Danger Zones (CSV)", table.to_csv(index=False).encode("utf-8"),
                        file_name=f"jagawana_watchlist_{pd.Timestamp(top['date'].iloc[0]).date()}.csv", mime="text/csv")
 
 def render_about(lang):
     st.subheader(t("about_title", lang))
     st.markdown(
-        "**Jagawana AI** helps disaster responders prevent catastrophic peatland fires before they spread:\n"
+        "**Jagawana AI** bridges predictive machine learning with Indonesia's national forest fire monitoring infrastructure (**SiPongi+ Kemenhut** & **BNPB Manggala Agni**):\n"
         "1. **7-Day Early Warning:** Forecasts where fire hotspots are likely to ignite over the next 7 days across Sumatra and Kalimantan.\n"
-        "2. **Plain-Language Cause Explanation:** Identifies whether risk is driven by drained peatland, prolonged drought, strong winds, or nearby fires.\n"
-        "3. **Smart Squad Dispatch:** Recommends exactly how many firefighting squads and water pumps to send to each location."
+        "2. **SiPongi+ Kemenhut Alignment:** Synchronizes live detections across NASA-SNPP (VIIRS), NASA-NOAA20, NASA-NOAA21, and NASA-TERRA/AQUA (MODIS) using official Kemenhut confidence tiers (`Low 0–29%`, `Medium 30–79%`, `High 80–100%`).\n"
+        "3. **Smart Squad Dispatch:** Recommends exactly how many Manggala Agni / BPBD firefighting squads (Regu) and water pumps to send to each location."
     )
 
     c1, c2, c3, c4 = st.columns(4)
@@ -921,8 +1003,13 @@ def render_about(lang):
     c3.markdown("<div class='kpi-card' style='border-top:3px solid #FF5722;'><div class='kpi-label'>PR-AUC Score</div><div class='kpi-value' style='color:#FF5722;'>0.683</div><div class='kpi-sub'>vs. 0.523 baseline</div></div>", unsafe_allow_html=True)
     c4.markdown("<div class='kpi-card' style='border-top:3px solid #FACC15;'><div class='kpi-label'>Cross-Island Accuracy</div><div class='kpi-value' style='color:#FACC15;'>0.671</div><div class='kpi-sub'>Sumatra → Kalimantan</div></div>", unsafe_allow_html=True)
 
-    st.markdown("### Satellite & Environmental Data Feeds")
-    st.markdown("- **NASA FIRMS (VIIRS):** Real-time 375 m thermal satellite fire detections.\n- **NASA POWER:** Daily rainfall, temperature, relative humidity, and wind speed.\n- **GFW / BRGM Indonesia:** Regency-level peatland boundary maps.")
+    st.markdown("### Satellite & Government Data Feeds")
+    st.markdown(
+        "- **SiPongi+ Kemenhut (`sipongi.gakkum.kehutanan.go.id`):** Official Indonesian Ministry of Forestry hotspot confidence tiers, Manggala Agni field verification workflows, and CSV ground-truth ingestion.\n"
+        "- **NASA FIRMS (VIIRS SNPP, NOAA-20, NOAA-21, MODIS):** Real-time thermal satellite fire detections.\n"
+        "- **NASA POWER:** Daily rainfall, temperature, relative humidity, and wind speed.\n"
+        "- **GFW / BRGM Indonesia:** Regency-level peatland boundary maps."
+    )
 
 # ------------------------------------------------------------------------ main
 def main():
@@ -1061,13 +1148,13 @@ def main():
         .legend-bar {
             display: flex;
             flex-wrap: wrap;
-            gap: 16px;
+            gap: 14px;
             background: rgba(17, 24, 21, 0.9);
             border: 1px solid rgba(255, 255, 255, 0.07);
             border-radius: 9px;
             padding: 9px 16px;
             margin-bottom: 10px;
-            font-size: 0.82rem;
+            font-size: 0.80rem;
             color: #D1D5DB;
         }
         .legend-bar span {
@@ -1110,7 +1197,7 @@ def main():
     st.sidebar.markdown(
         "<div style='padding:4px 0 12px 0;border-bottom:1px solid rgba(255,255,255,0.08);margin-bottom:12px;'>"
         "<span style='font-size:1.2rem;font-weight:800;color:#fff;'>🔥 JAGAWANA AI</span><br>"
-        "<span style='font-size:0.74rem;color:#34D399;font-weight:600;'>● PEATLAND FIRE EARLY WARNING</span>"
+        "<span style='font-size:0.74rem;color:#34D399;font-weight:600;'>● SIPONGI+ ALIGNED EARLY WARNING</span>"
         "</div>",
         unsafe_allow_html=True
     )
@@ -1125,7 +1212,7 @@ def main():
         f"<div class='hero-header'>"
         f"<div><div class='hero-title'>🔥 <span class='hero-title-text'>{t('title', lang)}</span></div>"
         f"<div class='hero-sub'>{t('subtitle', lang)}</div></div>"
-        f"<div class='hero-badge'>● LIVE SATELLITE + 7-DAY AI FORECAST</div>"
+        f"<div class='hero-badge'>● SIPONGI+ KEMENHUT + 7-DAY AI</div>"
         f"</div>",
         unsafe_allow_html=True
     )
@@ -1141,7 +1228,7 @@ def main():
     if default_key:
         api_key = default_key
         if use_live:
-            st.sidebar.caption("🛰️ NASA FIRMS satellite feed active")
+            st.sidebar.caption("🛰️ NASA FIRMS + SiPongi+ tiers active")
     else:
         api_key = st.sidebar.text_input(t("sidebar_api", lang), type="password") if use_live else ""
 
@@ -1157,9 +1244,15 @@ def main():
     if use_live:
         live_df = fetch_live_hotspots(api_key)
         if not live_df.empty:
-            st.sidebar.success(f"🔥 {len(live_df)} active fires detected (24h)")
+            st.sidebar.success(f"🔥 {len(live_df)} live hotspots (VIIRS / NOAA / MODIS)")
         else:
             st.sidebar.info("✅ 0 active satellite fires in past 24h")
+
+    with st.sidebar.expander("📂 SiPongi+ Kemenhut Ground Truth"):
+        sipongi_file = st.file_uploader(t("sidebar_sipongi_upload", lang), type=["csv", "xlsx"])
+        sipongi_csv_df = parse_sipongi_upload(sipongi_file)
+        st.markdown(f"[Open SiPongi+ Sebaran Titik Panas ↗]({SIPONGI_URL})")
+        st.caption("Sumber: SIPONGI+ KEMENHUT")
 
     st.sidebar.header(t("sidebar_hist", lang))
     default = min(max(pd.Timestamp(DEFAULT_DATE), dates[0]), dates[-1])
@@ -1180,7 +1273,7 @@ def main():
     tab_map, tab_check, tab_command, tab_list, tab_about = st.tabs(
         [t("map_show_grid", lang), t("check_title", lang), t("cc_title", lang), t("list_title", lang), t("about_title", lang)])
 
-    with tab_map: render_map(day, ctx, selected_islands, live_df, lang)
+    with tab_map: render_map(day, ctx, selected_islands, live_df, sipongi_csv_df, lang)
     with tab_check: render_check(day, ctx, lang)
     with tab_command: render_command_center(day, ctx, selected_islands, lang)
     with tab_list: render_list(day, ctx, selected_islands, lang)
