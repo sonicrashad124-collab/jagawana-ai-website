@@ -75,7 +75,7 @@ TEXT = {
         "sidebar_lang": "Language / Bahasa",
         "sidebar_hist": "📅 Forecast Date (Select Past Date)",
         "sidebar_date": "Select Date",
-        "sidebar_help": "Select a date to generate the 7-day forecast for that period. To see live fires happening right now, enable the Live NASA toggle above.",
+        "sidebar_help": "Select a date to generate the 7-day forecast for that period. Live fires happening right now are loaded automatically from NASA FIRMS.",
         "sidebar_islands": "Islands",
         "map_show_grid": "Show Historical Risk Grid",
         "map_show_live": "Show Live Hotspots (24h)",
@@ -115,7 +115,7 @@ TEXT = {
         "sidebar_lang": "Language / Bahasa",
         "sidebar_hist": "📅 Tanggal Prakiraan (Pilih Tanggal Lampau)",
         "sidebar_date": "Pilih Tanggal",
-        "sidebar_help": "Pilih tanggal untuk menghasilkan prakiraan 7 hari pada periode tersebut. Untuk melihat kebakaran live saat ini, aktifkan toggle Live NASA di atas.",
+        "sidebar_help": "Pilih tanggal untuk menghasilkan prakiraan 7 hari pada periode tersebut. Data kebakaran live dari NASA FIRMS dimuat otomatis.",
         "sidebar_islands": "Pulau",
         "map_show_grid": "Tampilkan Grid Risiko Historis",
         "map_show_live": "Tampilkan Hotspot Live (24 Jam)",
@@ -365,7 +365,6 @@ def build_climatology_fallback():
 
     lats, lons = _parse_cell_coords(clim["cell_id"])
     if np.isnan(lats).all():
-        # Fallback synthetic 0.5° grid across Sumatra & Kalimantan if cell_id is integer-indexed
         unique_cells = clim["cell_id"].unique()
         sumatra_coords = [(lat, lon) for lat in np.arange(-5.5, 5.5, 0.5) for lon in np.arange(95.5, 106.0, 0.5)]
         kali_coords = [(lat, lon) for lat in np.arange(-4.0, 4.0, 0.5) for lon in np.arange(109.0, 118.5, 0.5)]
@@ -378,12 +377,10 @@ def build_climatology_fallback():
     clim["lon"] = lons
     clim["island"] = np.where(clim["lon"] < 107.5, "Sumatra", "Kalimantan")
 
-    # Map each month (1..12) to a representative date in 2024
     clim["date"] = pd.to_datetime("2024-" + clim["month"].astype(int).astype(str).str.zfill(2) + "-15")
     clim["month_sin"] = np.sin(2 * np.pi * clim["month"] / 12.0)
     clim["month_cos"] = np.cos(2 * np.pi * clim["month"] / 12.0)
 
-    # Derive realistic weather & peatland inputs from monthly climatology
     rng = np.random.default_rng(42)
     dry_factor = np.clip(1.0 - (clim["rain_30d_clim"] / 250.0), 0.1, 1.0)
     clim["rain_30d"] = np.maximum(0.0, clim["rain_30d_clim"] * rng.uniform(0.65, 1.15, len(clim)))
@@ -395,7 +392,6 @@ def build_climatology_fallback():
     clim["wind_7d"] = 2.1 + dry_factor * 1.6
     clim["dry_streak"] = np.round(dry_factor * 18.0 + rng.uniform(0, 5, len(clim)))
 
-    # Approximate major Indonesian peatland basins (Riau, Jambi, South Sumatra, West/Central/South Kalimantan)
     peat_riau = np.exp(-((clim["lat"] - 0.5) ** 2 / 2.0 + (clim["lon"] - 102.0) ** 2 / 2.5))
     peat_ssum = np.exp(-((clim["lat"] + 2.5) ** 2 / 1.8 + (clim["lon"] - 104.5) ** 2 / 2.0))
     peat_ckal = np.exp(-((clim["lat"] + 2.2) ** 2 / 2.2 + (clim["lon"] - 113.8) ** 2 / 3.0))
@@ -403,7 +399,6 @@ def build_climatology_fallback():
     clim["peat_fraction"] = np.clip(np.maximum.reduce([peat_riau, peat_ssum, peat_ckal, peat_wkal]) * 0.85, 0.0, 0.95)
     clim["peat_x_dry_streak"] = clim["peat_fraction"] * clim["dry_streak"]
 
-    # Anomalies against climatology
     clim["rain_30d_anom"] = clim["rain_30d"] - clim["rain_30d_clim"]
     clim["rain_60d_anom"] = clim["rain_60d"] - clim["rain_60d_clim"]
     clim["rh_7d_anom"] = clim["rh_7d"] - clim["rh_7d_clim"]
@@ -439,7 +434,6 @@ def read_features():
 
 @st.cache_resource(show_spinner="Loading data and models...")
 def load_everything():
-    # Use full historical parquet pipeline if available; otherwise run directly from models/climatology.csv
     if not DATASET_FILE.exists() or not PRED_FILE.exists():
         return build_climatology_fallback()
 
@@ -549,7 +543,7 @@ def render_map(day, ctx, islands, live_df, lang):
             get_radius=25000,
             filled=False,
             stroked=True,
-            get_line_color=[0, 0, 0, 255],
+            get_line_color=[255, 255, 255, 230],
             line_width_min_pixels=2,
             pickable=False
         ))
@@ -558,7 +552,7 @@ def render_map(day, ctx, islands, live_df, lang):
         layers=layers,
         initial_view_state=pdk.ViewState(latitude=-1.5, longitude=113.0, zoom=4.8, pitch=0),
         map_provider="carto",
-        map_style="light",
+        map_style="dark",
         tooltip={
             "text": "{tooltip}",
             "style": {"backgroundColor": "#1e1e1e", "color": "white", "borderRadius": "5px", "padding": "10px", "fontSize": "13px"}
@@ -573,7 +567,7 @@ def render_map(day, ctx, islands, live_df, lang):
 
 def render_check(day, ctx, lang):
     st.subheader(t("check_title", lang))
-    st.caption("This tab visualizes the 7-day forecast for the selected date. To see live fires, enable the Live NASA toggle in the sidebar.")
+    st.caption("This tab visualizes the 7-day forecast for the selected date. Live fires are loaded automatically when enabled in the sidebar.")
 
     place = st.selectbox(t("check_place", lang), list(PLACES.keys()))
     if PLACES[place] is None:
@@ -780,6 +774,7 @@ def main():
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
         .stAppDeployButton {display: none;}
+        [data-testid="stToolbar"] {visibility: hidden;}
         [data-testid="collapsedControl"] { display: block !important; visibility: visible !important; z-index: 1000; }
         .block-container { padding-top: 3rem !important; padding-bottom: 0rem !important; }
         </style>
@@ -801,8 +796,19 @@ def main():
         st.markdown(f"<h1 style='margin-top: 5px; line-height: 1.2;'>{t('title', lang)}</h1>", unsafe_allow_html=True)
 
     st.sidebar.header(t("sidebar_data", lang))
-    use_live = st.sidebar.checkbox(t("sidebar_live", lang))
-    api_key = st.sidebar.text_input(t("sidebar_api", lang), value="") if use_live else ""
+    default_key = ""
+    try:
+        default_key = st.secrets.get("NASA_FIRMS_API_KEY", "")
+    except Exception:
+        default_key = ""
+
+    use_live = st.sidebar.checkbox(t("sidebar_live", lang), value=bool(default_key))
+    if default_key:
+        api_key = default_key
+        if use_live:
+            st.sidebar.caption("🔑 Connected via Jagawana AI NASA FIRMS key")
+    else:
+        api_key = st.sidebar.text_input(t("sidebar_api", lang), type="password") if use_live else ""
 
     if not COND_MODEL_FILE.exists() or not CLIM_FILE.exists():
         st.error("Missing required model files in models/ (xgboost_conditions_only.joblib or climatology.csv).")
