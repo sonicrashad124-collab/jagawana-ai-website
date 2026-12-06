@@ -8,7 +8,6 @@ import requests
 from io import StringIO
 from pathlib import Path
 import streamlit as st
-import streamlit.components.v1 as components
 
 import joblib
 import matplotlib
@@ -56,7 +55,6 @@ MAX_DISTANCE_KM = 65.0
 BNPB_TOTAL_PERSONNEL = 71878
 BNPB_PERSONNEL_PER_REGU = 15
 
-# Reference cities & regencies for human-readable location naming
 REFERENCE_CITIES = [
     ("Banda Aceh, Aceh", 5.55, 95.32),
     ("Medan, North Sumatra", 3.59, 98.67),
@@ -113,24 +111,24 @@ TEXT = {
         "sidebar_date": "Forecast Date",
         "sidebar_help": "Pick any date to see the 7-day fire danger forecast. Real-time satellite fires from the past 24 hours load automatically.",
         "sidebar_islands": "Islands to Monitor",
-        "map_show_grid": "🗺️ Live Risk Map",
-        "map_show_live": "Show Live Satellite Fires (24h)",
-        "map_validate": "Overlay Actual Fires (7-Day Check)",
+        "map_show_grid": "🗺️ Risk Map",
+        "map_show_live": "Live Fires (24h)",
+        "map_validate": "Verify 7-Day Actuals",
         "map_caption": "Hover or click any circle on the map to inspect its location, fire probability, and peatland risk.",
-        "check_title": "🔍 Check Any City or Area",
+        "check_title": "🔍 City Check",
         "check_place": "Choose a city or region to inspect",
         "check_causes": "Why is this area at this risk level?",
         "check_drivers": "What is increasing fire danger",
         "check_mitigating": "What is keeping risk lower",
         "check_advice": "Recommended Action Plan",
-        "cc_title": "🚒 Firefighting Dispatch Planner",
+        "cc_title": "🚒 Dispatch",
         "cc_desc": "Enter how many firefighting squads (Regu) you have available. Jagawana AI automatically assigns them to the highest-risk peatland hotspots first.",
         "cc_total_personnel": "National Firefighting Baseline (BNPB)",
         "cc_teams_avail": "How many squads (Regu) can you deploy? (1 Squad = 15 firefighters)",
         "cc_deploy_table": "Squad Dispatch Schedule",
         "cc_deploy_caption": "Prioritized by fire danger, dry peatland coverage, and wind spread risk.",
-        "list_title": "📋 Top Danger Zones",
-        "about_title": "ℹ️ How It Works",
+        "list_title": "📋 Watchlist",
+        "about_title": "ℹ️ About",
         "tier_vhigh": "Critical Danger",
         "tier_high": "High Alert",
         "tier_elev": "Moderate Watch",
@@ -153,24 +151,24 @@ TEXT = {
         "sidebar_date": "Tanggal Prakiraan",
         "sidebar_help": "Pilih tanggal untuk melihat prakiraan bahaya kebakaran 7 hari ke depan. Titik panas satelit 24 jam terakhir dimuat otomatis.",
         "sidebar_islands": "Pulau yang Dipantau",
-        "map_show_grid": "🗺️ Peta Risiko Kebakaran",
-        "map_show_live": "Tampilkan Titik Api Live (24 Jam)",
-        "map_validate": "Cek Kebakaran Aktual (Validasi 7 Hari)",
+        "map_show_grid": "🗺️ Peta Risiko",
+        "map_show_live": "Titik Api Live (24 Jam)",
+        "map_validate": "Validasi Kebakaran Aktual",
         "map_caption": "Arahkan kursor atau klik lingkaran di peta untuk melihat lokasi, peluang kebakaran, dan kondisi gambut.",
-        "check_title": "🔍 Cek Kota atau Wilayah",
+        "check_title": "🔍 Cek Kota",
         "check_place": "Pilih kota atau wilayah yang ingin diperiksa",
         "check_causes": "Mengapa wilayah ini memiliki tingkat risiko tersebut?",
         "check_drivers": "Faktor yang meningkatkan bahaya api",
         "check_mitigating": "Faktor yang menahan risiko tetap rendah",
         "check_advice": "Rekomendasi Tindakan Lapangan",
-        "cc_title": "🚒 Perencana Pengerahan Regu Pemadam",
+        "cc_title": "🚒 Pengerahan",
         "cc_desc": "Masukkan jumlah Regu pemadam yang tersedia. Jagawana AI otomatis memprioritaskan titik rawan gambut paling berbahaya.",
         "cc_total_personnel": "Kapasitas Nasional (BNPB)",
         "cc_teams_avail": "Berapa Regu yang siap dikerahkan? (1 Regu = 15 personel)",
         "cc_deploy_table": "Jadwal Pengerahan Regu",
         "cc_deploy_caption": "Diurutkan berdasarkan tingkat bahaya api, luas lahan gambut kering, dan risiko penyebaran angin.",
-        "list_title": "📋 Daftar Zona Paling Rawan",
-        "about_title": "ℹ️ Cara Kerja Sistem",
+        "list_title": "📋 Zona Rawan",
+        "about_title": "ℹ️ Tentang",
         "tier_vhigh": "Bahaya Kritis",
         "tier_high": "Siaga Tinggi",
         "tier_elev": "Waspada",
@@ -282,12 +280,16 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return 6371.0 * 2 * np.arcsin(np.sqrt(a))
 
 def nearest_place_name(lat, lon):
+    if pd.isna(lat) or pd.isna(lon) or not (-11 <= lat <= 6 and 94 <= lon <= 120):
+        return fmt_coord(lat, lon)
     best_name, best_dist = "", 1e9
     for name, clat, clon in REFERENCE_CITIES:
         d = float(haversine_km(lat, lon, clat, clon))
         if d < best_dist:
             best_dist = d
             best_name = name
+    if best_dist > 250:
+        return fmt_coord(lat, lon)
     if best_dist < 18:
         return best_name
     return f"Near {best_name} ({best_dist:.0f} km)"
@@ -398,6 +400,13 @@ def _parse_cell_coords(cell_series):
         lons.append(np.nan)
     return np.array(lats), np.array(lons)
 
+def _ensure_wgs84_coords(df):
+    """Convert 0.5° integer grid indices (e.g., lat=5, lon=19) into real Sumatra/Kalimantan degrees."""
+    if df["lon"].median() < 90:
+        df["lat"] = -6.0 + df["lat"] * 0.5
+        df["lon"] = 95.0 + df["lon"] * 0.5
+    return df
+
 def build_climatology_fallback():
     cond_info = json.loads(COND_INFO_FILE.read_text())
     model = joblib.load(COND_MODEL_FILE)
@@ -416,6 +425,7 @@ def build_climatology_fallback():
 
     clim["lat"] = lats
     clim["lon"] = lons
+    clim = _ensure_wgs84_coords(clim)
     clim["island"] = np.where(clim["lon"] < 107.5, "Sumatra", "Kalimantan")
     clim["date"] = pd.to_datetime("2024-" + clim["month"].astype(int).astype(str).str.zfill(2) + "-15")
     clim["month_sin"] = np.sin(2 * np.pi * clim["month"] / 12.0)
@@ -508,6 +518,8 @@ def load_everything():
             ctx["has_cond"] = True
         except Exception as error:
             print("Conditions-only model skipped:", repr(error)[:200])
+
+    data = _ensure_wgs84_coords(data)
     data = data.sort_values(["date", "cell_id"]).reset_index(drop=True)
     ctx["data"] = data
     return ctx
@@ -517,14 +529,14 @@ def render_map(day, ctx, islands, live_df, lang):
     view = day[day["island"].isin(islands)].copy()
     counts = view["tier"].value_counts()
 
-    # Plain-English Executive Situation Banner
     crit_count = int(counts.get("Very high", 0))
     high_count = int(counts.get("High", 0))
     live_count = len(live_df) if (live_df is not None and not live_df.empty) else 0
     date_label = pd.Timestamp(day["date"].iloc[0]).strftime("%d %B %Y")
 
     if crit_count > 0:
-        top_row = view.sort_values("risk", ascending=False).iloc[0]
+        valid_geo = view[view["lat"].between(-11, 6) & view["lon"].between(94, 120)]
+        top_row = (valid_geo if not valid_geo.empty else view).sort_values("risk", ascending=False).iloc[0]
         top_place = nearest_place_name(top_row["lat"], top_row["lon"])
         briefing_color = "#EF4444"
         briefing_text = (
@@ -545,7 +557,6 @@ def render_map(day, ctx, islands, live_df, lang):
         unsafe_allow_html=True
     )
 
-    # 4 Gradient KPI Cards
     cols = st.columns(4)
     for col, tier in zip(cols, TIERS):
         hex_col = TIER_HEX[tier]
@@ -563,7 +574,6 @@ def render_map(day, ctx, islands, live_df, lang):
 
     st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
 
-    # Compact Legend Bar + Layer Toggles
     st.markdown(
         "<div class='legend-bar'>"
         "<span><i class='dot' style='background:#EF4444;'></i> Critical Danger</span>"
@@ -577,7 +587,7 @@ def render_map(day, ctx, islands, live_df, lang):
     )
 
     c1, c2, c3 = st.columns(3)
-    show_grid = c1.checkbox("Show 7-Day Risk Zones", value=True)
+    show_grid = c1.checkbox("7-Day Risk Zones", value=True)
     show_live = c2.checkbox(t("map_show_live", lang), value=(live_df is not None and not live_df.empty))
     show_actual = c3.checkbox(t("map_validate", lang), value=False)
 
@@ -670,7 +680,7 @@ def render_map(day, ctx, islands, live_df, lang):
 
     deck = pdk.Deck(
         layers=layers,
-        initial_view_state=pdk.ViewState(latitude=-1.2, longitude=110.5, zoom=4.6, pitch=0),
+        initial_view_state=pdk.ViewState(latitude=-1.2, longitude=108.5, zoom=4.6, pitch=0),
         map_provider="carto",
         map_style="dark",
         tooltip={
@@ -854,7 +864,7 @@ def render_command_center(day, ctx, islands, lang):
 
         map_deck = pdk.Deck(
             layers=[map_layer],
-            initial_view_state=pdk.ViewState(latitude=-1.2, longitude=110.5, zoom=4.5),
+            initial_view_state=pdk.ViewState(latitude=-1.2, longitude=108.5, zoom=4.5),
             map_provider="carto",
             map_style="dark",
             tooltip={
@@ -964,10 +974,12 @@ def main():
             font-size: 1.75rem;
             font-weight: 800;
             letter-spacing: -0.02em;
+            margin: 0;
+        }
+        .hero-title-text {
             background: linear-gradient(90deg, #FFFFFF 0%, #FDBA74 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            margin: 0;
         }
         .hero-sub {
             font-size: 0.92rem;
@@ -1072,7 +1084,7 @@ def main():
 
         /* Tabs styling */
         .stTabs [data-baseweb="tab-list"] {
-            gap: 8px;
+            gap: 6px;
             background-color: rgba(17, 24, 21, 0.88);
             padding: 6px;
             border-radius: 12px;
@@ -1080,7 +1092,7 @@ def main():
         }
         .stTabs [data-baseweb="tab"] {
             border-radius: 8px;
-            padding: 9px 16px;
+            padding: 8px 14px;
             font-weight: 600;
             color: #9CA3AF;
         }
@@ -1111,7 +1123,7 @@ def main():
 
     st.markdown(
         f"<div class='hero-header'>"
-        f"<div><div class='hero-title'>🔥 {t('title', lang)}</div>"
+        f"<div><div class='hero-title'>🔥 <span class='hero-title-text'>{t('title', lang)}</span></div>"
         f"<div class='hero-sub'>{t('subtitle', lang)}</div></div>"
         f"<div class='hero-badge'>● LIVE SATELLITE + 7-DAY AI FORECAST</div>"
         f"</div>",
