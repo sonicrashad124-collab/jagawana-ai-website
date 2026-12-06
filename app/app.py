@@ -1,4 +1,4 @@
-"""Jagawana AI - Decision Support Engine (Tactical Brand Edition).
+"""Jagawana AI - Decision Support & Early Warning Engine (Executive Edition).
 
 Run from the project folder:
     python -m streamlit run app\\app.py
@@ -28,131 +28,158 @@ INFO_FILE = ROOT / "models" / "model_info.json"
 COND_MODEL_FILE = ROOT / "models" / "xgboost_conditions_only.joblib"
 COND_INFO_FILE = ROOT / "models" / "model_info_conditions_only.json"
 CLIM_FILE = ROOT / "models" / "climatology.csv"
-RESULTS_DIR = ROOT / "results"
-FIG_DIR = RESULTS_DIR / "figures"
 
 # ------------------------------------------------------------------- settings
 TIERS = ["Very high", "High", "Elevated", "Lower"]
 TIER_RULE = {
-    "Very high": "top 5% of cell-days",
-    "High": "next 5% (top 10% together)",
-    "Elevated": "next 10% (top 20% together)",
-    "Lower": "remaining 80%",
+    "Very high": "Immediate danger · Top 5% highest risk",
+    "High": "High alert · Top 10% risk zone",
+    "Elevated": "Watch closely · Dry conditions building",
+    "Lower": "Normal conditions · Routine monitoring",
 }
 TIER_RGB = {
     "Very high": (239, 68, 68),
     "High": (249, 115, 22),
     "Elevated": (250, 204, 21),
-    "Lower": (56, 189, 248),
+    "Lower": (16, 185, 129),
 }
 TIER_HEX = {
     "Very high": "#EF4444",
     "High": "#F97316",
     "Elevated": "#FACC15",
-    "Lower": "#38BDF8",
+    "Lower": "#10B981",
 }
 
 DEFAULT_DATE = "2024-09-15"
-MAX_DISTANCE_KM = 50.0
+MAX_DISTANCE_KM = 65.0
 
 BNPB_TOTAL_PERSONNEL = 71878
 BNPB_PERSONNEL_PER_REGU = 15
 
+# Reference cities & regencies for human-readable location naming
+REFERENCE_CITIES = [
+    ("Banda Aceh, Aceh", 5.55, 95.32),
+    ("Medan, North Sumatra", 3.59, 98.67),
+    ("Dumai, Riau", 1.67, 101.45),
+    ("Pekanbaru, Riau", 0.51, 101.45),
+    ("Rengat / Indragiri Hulu, Riau", -0.37, 102.53),
+    ("Tembilahan / Indragiri Hilir, Riau", -0.32, 103.16),
+    ("Jambi City, Jambi", -1.61, 103.61),
+    ("Muara Bulian / Batanghari, Jambi", -1.73, 103.27),
+    ("Palembang, South Sumatra", -2.99, 104.76),
+    ("Kayu Agung / OKI, South Sumatra", -3.39, 104.83),
+    ("Bengkulu City, Bengkulu", -3.80, 102.26),
+    ("Bandar Lampung, Lampung", -5.45, 105.26),
+    ("Singkawang, West Kalimantan", 0.91, 108.98),
+    ("Pontianak, West Kalimantan", -0.03, 109.33),
+    ("Ketapang, West Kalimantan", -1.83, 109.97),
+    ("Sintang, West Kalimantan", 0.07, 111.49),
+    ("Pangkalan Bun, Central Kalimantan", -2.68, 111.62),
+    ("Sampit / Kotawaringin Timur, Central Kalimantan", -2.53, 112.95),
+    ("Palangka Raya, Central Kalimantan", -2.21, 113.92),
+    ("Kuala Kapuas, Central Kalimantan", -3.01, 114.38),
+    ("Banjarmasin, South Kalimantan", -3.32, 114.59),
+    ("Balikpapan, East Kalimantan", -1.24, 116.86),
+    ("Samarinda, East Kalimantan", -0.50, 117.15),
+    ("Tanjung Redeb / Berau, East Kalimantan", 2.15, 117.49),
+    ("Tarakan, North Kalimantan", 3.30, 117.63),
+]
+
 PLACES = {
-    "Pekanbaru area, Riau": (0.51, 101.45),
-    "Jambi city area, Jambi": (-1.61, 103.61),
-    "Palembang area, South Sumatra": (-2.99, 104.76),
-    "Pontianak area, West Kalimantan": (-0.03, 109.33),
-    "Ketapang area, West Kalimantan": (-1.83, 109.97),
-    "Palangka Raya area, Central Kalimantan": (-2.21, 113.92),
-    "Banjarmasin area, South Kalimantan": (-3.32, 114.59),
-    "Samarinda area, East Kalimantan": (-0.50, 117.15),
-    "Custom coordinates": None,
+    "Pekanbaru & Riau Peatlands": (0.51, 101.45),
+    "Dumai & Coastal Riau": (1.67, 101.45),
+    "Jambi & Batanghari Basin": (-1.61, 103.61),
+    "Palembang & Ogan Komering Ilir (South Sumatra)": (-3.20, 104.80),
+    "Pontianak & Kubu Raya (West Kalimantan)": (-0.03, 109.33),
+    "Ketapang & Southern West Kalimantan": (-1.83, 109.97),
+    "Palangka Raya & Pulang Pisau (Central Kalimantan)": (-2.21, 113.92),
+    "Sampit & Kotawaringin (Central Kalimantan)": (-2.53, 112.95),
+    "Banjarmasin & Barito Basin (South Kalimantan)": (-3.32, 114.59),
+    "Samarinda & Mahakam Basin (East Kalimantan)": (-0.50, 117.15),
+    "Enter Custom Latitude / Longitude": None,
 }
 
 # ------------------------------------------------------------------- translations
 TEXT = {
     "EN": {
         "title": "Jagawana AI",
-        "subtitle": "Peatland Fire Risk Prediction & Resource Allocation Engine",
-        "sidebar_data": "🛰️ Live Satellite Feed",
-        "sidebar_live": "Enable Live NASA FIRMS (VIIRS)",
+        "subtitle": "Early Warning System & Firefighting Dispatch Command for Sumatra & Kalimantan",
+        "sidebar_data": "🛰️ Live Satellite Detection",
+        "sidebar_live": "Show Real-Time NASA Fire Satellites",
         "sidebar_api": "NASA FIRMS API Key",
-        "sidebar_settings": "⚙️ Engine Settings",
-        "sidebar_lang": "Language / Bahasa",
-        "sidebar_hist": "📅 Forecast Horizon",
-        "sidebar_date": "Target Forecast Date",
-        "sidebar_help": "Select a date to generate the 7-day hotspot risk forecast. Live 24h satellite detections stream automatically via NASA FIRMS.",
-        "sidebar_islands": "Monitored Regions",
-        "map_show_grid": "🗺️ 7-Day Risk Grid",
-        "map_show_live": "Show Live Hotspots (24h)",
-        "map_validate": "Validate 7-Day Actuals",
-        "map_caption": "0.5° grid cells (~55 km) colored by 7-day ignition probability. Bright orange dots = Live VIIRS hotspots (24h). White rings = Verified fires within 7 days.",
-        "check_title": "📍 Sector Diagnostics (SHAP)",
-        "check_place": "Select target sector or coordinates",
-        "check_causes": "TreeSHAP Cause Attribution",
-        "check_drivers": "Primary Risk Drivers",
-        "check_mitigating": "Mitigating Factors",
-        "check_advice": "Tactical Deployment Doctrine",
-        "cc_title": "🚨 Resource Command Center",
-        "cc_desc": "Optimize firefighting Regu allocation across Sumatra & Kalimantan using cause-weighted risk scores and BNPB baseline capacity.",
-        "cc_total_personnel": "National Baseline (BNPB)",
-        "cc_teams_avail": "Available Deployment Teams (1 Regu = 15 personnel)",
-        "cc_max_per_cell": "Max Teams per Cell",
-        "cc_deploy_table": "Tactical Deployment Plan",
-        "cc_deploy_caption": "Greedy optimization weighted by SHAP physical fire-spread drivers.",
-        "list_title": "📋 High-Risk Watchlist",
-        "about_title": "📊 Model & Validation",
-        "tier_vhigh": "Very High",
-        "tier_high": "High",
-        "tier_elev": "Elevated",
-        "tier_low": "Lower",
-        "risk_score": "Ignition Risk",
-        "primary_cause": "Primary Driver",
-        "priority": "Priority Index",
-        "teams_sent": "Regu Deployed",
-        "action": "Tactical Protocol",
+        "sidebar_settings": "🌐 Language & Display",
+        "sidebar_lang": "Choose Language / Bahasa",
+        "sidebar_hist": "📅 Date & Region",
+        "sidebar_date": "Forecast Date",
+        "sidebar_help": "Pick any date to see the 7-day fire danger forecast. Real-time satellite fires from the past 24 hours load automatically.",
+        "sidebar_islands": "Islands to Monitor",
+        "map_show_grid": "🗺️ Live Risk Map",
+        "map_show_live": "Show Live Satellite Fires (24h)",
+        "map_validate": "Overlay Actual Fires (7-Day Check)",
+        "map_caption": "Hover or click any circle on the map to inspect its location, fire probability, and peatland risk.",
+        "check_title": "🔍 Check Any City or Area",
+        "check_place": "Choose a city or region to inspect",
+        "check_causes": "Why is this area at this risk level?",
+        "check_drivers": "What is increasing fire danger",
+        "check_mitigating": "What is keeping risk lower",
+        "check_advice": "Recommended Action Plan",
+        "cc_title": "🚒 Firefighting Dispatch Planner",
+        "cc_desc": "Enter how many firefighting squads (Regu) you have available. Jagawana AI automatically assigns them to the highest-risk peatland hotspots first.",
+        "cc_total_personnel": "National Firefighting Baseline (BNPB)",
+        "cc_teams_avail": "How many squads (Regu) can you deploy? (1 Squad = 15 firefighters)",
+        "cc_deploy_table": "Squad Dispatch Schedule",
+        "cc_deploy_caption": "Prioritized by fire danger, dry peatland coverage, and wind spread risk.",
+        "list_title": "📋 Top Danger Zones",
+        "about_title": "ℹ️ How It Works",
+        "tier_vhigh": "Critical Danger",
+        "tier_high": "High Alert",
+        "tier_elev": "Moderate Watch",
+        "tier_low": "Low / Safe",
+        "risk_score": "7-Day Fire Chance",
+        "primary_cause": "Main Risk Factor",
+        "priority": "Urgency Score",
+        "teams_sent": "Squads Assigned",
+        "action": "Recommended Action",
     },
     "ID": {
         "title": "Jagawana AI",
-        "subtitle": "Mesin Prediksi Risiko Karhutla Lahan Gambut & Alokasi Sumber Daya",
-        "sidebar_data": "🛰️ Umpan Satelit Live",
-        "sidebar_live": "Aktifkan Data Live NASA FIRMS",
+        "subtitle": "Sistem Peringatan Dini & Komando Pengerahan Pemadam Karhutla Sumatra & Kalimantan",
+        "sidebar_data": "🛰️ Deteksi Satelit Langsung",
+        "sidebar_live": "Tampilkan Satelit Api NASA (Live)",
         "sidebar_api": "API Key NASA FIRMS",
-        "sidebar_settings": "⚙️ Pengaturan Sistem",
-        "sidebar_lang": "Language / Bahasa",
-        "sidebar_hist": "📅 Horizon Prakiraan",
-        "sidebar_date": "Pilih Tanggal Prakiraan",
-        "sidebar_help": "Pilih tanggal untuk menghasilkan prakiraan risiko 7 hari. Deteksi satelit 24 jam dimuat otomatis melalui NASA FIRMS.",
-        "sidebar_islands": "Wilayah Pantauan",
-        "map_show_grid": "🗺️ Grid Risiko 7-Hari",
-        "map_show_live": "Tampilkan Hotspot Live (24 Jam)",
-        "map_validate": "Validasi Kebakaran Aktual",
-        "map_caption": "Sel grid 0.5° (~55 km) diwarnai berdasarkan probabilitas kebakaran 7 hari. Titik oranye = Hotspot aktif NASA (24 jam). Cincin putih = Kebakaran terverifikasi.",
-        "check_title": "📍 Diagnostik Sektor (SHAP)",
-        "check_place": "Pilih lokasi atau koordinat",
-        "check_causes": "Atribusi Penyebab TreeSHAP",
-        "check_drivers": "Pemicu Risiko Utama",
-        "check_mitigating": "Faktor Pereduksi",
-        "check_advice": "Doktrin Pengerahan Taktis",
-        "cc_title": "🚨 Pusat Komando Sumber Daya",
-        "cc_desc": "Optimalkan alokasi Regu pemadam di Sumatra & Kalimantan berdasarkan skor risiko berbobot penyebab dan kapasitas BNPB.",
-        "cc_total_personnel": "Baseline Nasional (BNPB)",
-        "cc_teams_avail": "Total Tim Tersedia (1 Regu = 15 personel)",
-        "cc_max_per_cell": "Maks Tim per Sel",
-        "cc_deploy_table": "Rencana Pengerahan Taktis",
-        "cc_deploy_caption": "Optimasi greedy berbobot faktor fisik penyebaran api SHAP.",
-        "list_title": "📋 Daftar Pantauan Risiko Tinggi",
-        "about_title": "📊 Model & Validasi",
-        "tier_vhigh": "Sangat Tinggi",
-        "tier_high": "Tinggi",
-        "tier_elev": "Meningkat",
-        "tier_low": "Rendah",
-        "risk_score": "Skor Risiko",
-        "primary_cause": "Pemicu Utama",
-        "priority": "Indeks Prioritas",
+        "sidebar_settings": "🌐 Bahasa & Tampilan",
+        "sidebar_lang": "Pilih Bahasa / Language",
+        "sidebar_hist": "📅 Tanggal & Wilayah",
+        "sidebar_date": "Tanggal Prakiraan",
+        "sidebar_help": "Pilih tanggal untuk melihat prakiraan bahaya kebakaran 7 hari ke depan. Titik panas satelit 24 jam terakhir dimuat otomatis.",
+        "sidebar_islands": "Pulau yang Dipantau",
+        "map_show_grid": "🗺️ Peta Risiko Kebakaran",
+        "map_show_live": "Tampilkan Titik Api Live (24 Jam)",
+        "map_validate": "Cek Kebakaran Aktual (Validasi 7 Hari)",
+        "map_caption": "Arahkan kursor atau klik lingkaran di peta untuk melihat lokasi, peluang kebakaran, dan kondisi gambut.",
+        "check_title": "🔍 Cek Kota atau Wilayah",
+        "check_place": "Pilih kota atau wilayah yang ingin diperiksa",
+        "check_causes": "Mengapa wilayah ini memiliki tingkat risiko tersebut?",
+        "check_drivers": "Faktor yang meningkatkan bahaya api",
+        "check_mitigating": "Faktor yang menahan risiko tetap rendah",
+        "check_advice": "Rekomendasi Tindakan Lapangan",
+        "cc_title": "🚒 Perencana Pengerahan Regu Pemadam",
+        "cc_desc": "Masukkan jumlah Regu pemadam yang tersedia. Jagawana AI otomatis memprioritaskan titik rawan gambut paling berbahaya.",
+        "cc_total_personnel": "Kapasitas Nasional (BNPB)",
+        "cc_teams_avail": "Berapa Regu yang siap dikerahkan? (1 Regu = 15 personel)",
+        "cc_deploy_table": "Jadwal Pengerahan Regu",
+        "cc_deploy_caption": "Diurutkan berdasarkan tingkat bahaya api, luas lahan gambut kering, dan risiko penyebaran angin.",
+        "list_title": "📋 Daftar Zona Paling Rawan",
+        "about_title": "ℹ️ Cara Kerja Sistem",
+        "tier_vhigh": "Bahaya Kritis",
+        "tier_high": "Siaga Tinggi",
+        "tier_elev": "Waspada",
+        "tier_low": "Aman / Rendah",
+        "risk_score": "Peluang Api 7-Hari",
+        "primary_cause": "Penyebab Utama",
+        "priority": "Skor Urgensi",
         "teams_sent": "Regu Dikerahkan",
-        "action": "Protokol Taktis",
+        "action": "Tindakan Lapangan",
     }
 }
 
@@ -161,93 +188,84 @@ def t(key, lang):
 
 # ------------------------------------------------- factor groups and wording
 def _days_since_text(days):
-    if days >= 365: return "no hotspot recorded here in the past year"
-    if days <= 0: return "a hotspot was detected here today"
-    return f"the last hotspot here was {int(days)} days ago"
+    if days >= 365: return "no fires recorded here in the past year"
+    if days <= 0: return "an active fire was detected here today"
+    return f"last fire here was {int(days)} days ago"
 
 GROUPS = {
     "fire_here": {
         "features": ["fires_7d", "fires_30d", "fires_90d", "days_since_fire"],
-        "label": "Fire history in this cell",
+        "label": "Active & recent fires nearby",
         "describe": lambda r: (
-            f"hotspot detections in this cell over the last 7 / 30 / 90 days: "
-            f"{int(r.get('fires_7d', 0))} / {int(r.get('fires_30d', 0))} / {int(r.get('fires_90d', 0))}; "
+            f"{int(r.get('fires_7d', 0))} hotspots this week ({int(r.get('fires_30d', 0))} this month); "
             + _days_since_text(r.get("days_since_fire", 365))),
-        "advice": ("Deploy 1 Rapid Suppression Team (15 personnel) + 1 water pump. "
-                   "Verify ground conditions immediately."),
+        "advice": "Send 1 Rapid Suppression Squad (15 firefighters) + 1 water pump immediately.",
         "weight": 1.3
     },
     "fire_near": {
         "features": ["nb_fires_7d", "nb_fires_30d"],
-        "label": "Fire history in neighbouring cells",
+        "label": "Fires spreading from neighboring areas",
         "describe": lambda r: (
-            f"hotspot detections in the surrounding cells over the last 7 / 30 days: "
-            f"{int(r.get('nb_fires_7d', 0))} / {int(r.get('nb_fires_30d', 0))}"),
-        "advice": ("Deploy 1 Preventive Patrol Team (15 personnel). Coordinate with "
-                   "neighbouring villages and monitor boundaries."),
+            f"{int(r.get('nb_fires_7d', 0))} fires in neighboring zones this week ({int(r.get('nb_fires_30d', 0))} this month)"),
+        "advice": "Send 1 Preventive Patrol Squad (15 firefighters) to guard village borders.",
         "weight": 1.1
     },
     "peatland": {
         "features": ["peat_fraction", "peat_x_dry_streak"],
-        "label": "Peatland coverage & dryness",
+        "label": "Flammable peatland soil",
         "describe": lambda r: (
-            f"{r['peat_fraction'] * 100:.0f}% peatland coverage in cell "
-            f"({int(r['dry_streak'])} dry days)"),
-        "advice": ("Alert local BRGM peat restoration team (15 personnel). Prioritize canal blocking "
-                   "(rewetting) and subsurface peat moisture checks."),
+            f"{r['peat_fraction'] * 100:.0f}% peatland soil coverage after {int(r['dry_streak'])} dry days"),
+        "advice": "Alert BRGM peat restoration team (15 personnel) to block drainage canals and wet the peat.",
         "weight": 1.25
     },
     "rain": {
         "features": ["rain_7d", "rain_14d", "rain_30d", "rain_60d", "rain_30d_anom", "rain_60d_anom"],
-        "label": "Recent rainfall",
+        "label": "Rainfall levels",
         "describe": lambda r: (
-            f"{r['rain_7d']:.0f} mm in the last 7 days, {r['rain_30d']:.0f} mm in 30 days"),
-        "advice": ("Deploy Preventive Patrol Team (15 personnel). Reinforce burn-ban messages and check "
-                   "canals and water points."),
+            f"{r['rain_7d']:.0f} mm rain in the past 7 days ({r['rain_30d']:.0f} mm in 30 days)"),
+        "advice": "Deploy 1 Patrol Squad (15 personnel) to enforce burn bans and inspect water reservoirs.",
         "weight": 1.0
     },
     "dry_streak": {
         "features": ["dry_streak"],
-        "label": "Dry spell length",
-        "describe": lambda r: f"{int(r['dry_streak'])} days in a row with under 1 mm of rain",
-        "advice": ("Pre-position 2 firefighting teams (30 personnel) and 1 thermal drone. Raise patrol frequency."),
+        "label": "Consecutive dry days",
+        "describe": lambda r: f"{int(r['dry_streak'])} days in a row without meaningful rain",
+        "advice": "Pre-position 2 firefighting squads (30 personnel) and 1 thermal drone.",
         "weight": 1.2
     },
     "humidity": {
         "features": ["rh_7d", "rh_7d_anom"],
-        "label": "Humidity",
-        "describe": lambda r: f"average relative humidity of {r['rh_7d']:.0f}% over the last 7 days",
-        "advice": "Issue local burn bans. Dry air increases vegetation flammability.",
+        "label": "Air dryness (humidity)",
+        "describe": lambda r: f"average air humidity of {r['rh_7d']:.0f}% over the past week",
+        "advice": "Issue local open-burning ban; dry air makes brush ignite easily.",
         "weight": 0.8
     },
     "temperature": {
         "features": ["tmax_7d", "tmax_7d_anom"],
-        "label": "Temperature",
-        "describe": lambda r: f"average daily maximum of {r['tmax_7d']:.1f} °C over the last 7 days",
-        "advice": "Monitor for heat stress on vegetation. Prepare water tankers.",
+        "label": "Daytime heat",
+        "describe": lambda r: f"average daytime high of {r['tmax_7d']:.1f} °C over the past week",
+        "advice": "Monitor vegetation heat stress and keep water tankers on standby.",
         "weight": 0.8
     },
     "wind": {
         "features": ["wind_7d"],
-        "label": "Wind",
-        "describe": lambda r: f"average wind speed of {r['wind_7d']:.1f} m/s over the last 7 days",
-        "advice": ("Prepare smoke warning information and masks for downwind villages. "
-                   "Deploy air quality monitors if available."),
+        "label": "Wind speed",
+        "describe": lambda r: f"average wind speed of {r['wind_7d']:.1f} m/s over the past week",
+        "advice": "Prepare smoke & haze alerts and N95 masks for downwind communities.",
         "weight": 0.9
     },
     "season": {
         "features": ["month_sin", "month_cos"],
-        "label": "Time of year",
-        "describe": lambda r: f"{pd.Timestamp(r['date']).strftime('%B')} (fire season)",
-        "advice": "Step up awareness and readiness checks across the region.",
+        "label": "Seasonal fire pattern",
+        "describe": lambda r: f"{pd.Timestamp(r['date']).strftime('%B')} regional weather cycle",
+        "advice": "Maintain standard seasonal readiness across local posts.",
         "weight": 0.7
     },
     "location": {
         "features": ["lat", "lon"],
-        "label": "Location",
-        "describe": lambda r: (f"{fmt_coord(r['lat'], r['lon'])} ({r['island']})"),
-        "advice": ("Alert local BRGM peat restoration team (15 personnel). Assess need for canal blocking "
-                   "(rewetting) if this is drained peatland."),
+        "label": "Regional terrain",
+        "describe": lambda r: f"{nearest_place_name(r['lat'], r['lon'])} ({r['island']})",
+        "advice": "Coordinate with local district disaster agency (BPBD).",
         "weight": 0.9
     },
 }
@@ -262,6 +280,17 @@ def haversine_km(lat1, lon1, lat2, lon2):
     dlmb = np.radians(lon2) - np.radians(lon1)
     a = np.sin(dphi / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dlmb / 2) ** 2
     return 6371.0 * 2 * np.arcsin(np.sqrt(a))
+
+def nearest_place_name(lat, lon):
+    best_name, best_dist = "", 1e9
+    for name, clat, clon in REFERENCE_CITIES:
+        d = float(haversine_km(lat, lon, clat, clon))
+        if d < best_dist:
+            best_dist = d
+            best_name = name
+    if best_dist < 18:
+        return best_name
+    return f"Near {best_name} ({best_dist:.0f} km)"
 
 def assign_tier(risk, cuts):
     risk = np.asarray(risk, dtype=float)
@@ -284,7 +313,7 @@ def explain_rows(model, rows, features):
             grouped[key] = values[present].sum(axis=1)
     return grouped
 
-def top_factors(contrib_row, row, n_up=5, n_down=3):
+def top_factors(contrib_row, row, n_up=4, n_down=3):
     ordered = contrib_row.sort_values(ascending=False)
     up, down = [], []
     for key, value in ordered.items():
@@ -299,32 +328,32 @@ def top_factors(contrib_row, row, n_up=5, n_down=3):
 
 def get_dynamic_advice(risk, base_advice):
     if risk < 0.30:
-        return "No immediate deployment required. Notify local community (MPA) for routine monitoring."
+        return "Routine monitoring only — notify local community fire watch (MPA). No squads needed."
     elif risk < 0.50:
-        return "Deploy 1 Preventive Patrol Team (15 personnel). Conduct 12-hour patrol and public socialization. No water pumps required."
+        return "Send 1 Patrol Squad (15 personnel) — 12-hour ground patrol & community burn-ban check."
     elif risk < 0.75:
-        return "Deploy 1 Rapid Reaction Team (15 personnel) + 1 water pump. Standby on location. Conduct 24-hour patrol."
+        return "Send 1 Rapid Response Squad (15 personnel) + 1 water pump — 24-hour standby on site."
     elif risk < 0.90:
-        return "Deploy 2 Rapid Suppression Teams (30 personnel) + 2 water pumps. Initiate immediate suppression and ground verification."
+        return "Send 2 Rapid Suppression Squads (30 personnel) + 2 water pumps — immediate ground suppression."
     else:
-        return "Deploy 3 Rapid Suppression Teams (45 personnel) + 3 water pumps. Initiate full strike force suppression immediately."
+        return "CRITICAL: Send 3 Strike Squads (45 personnel) + 3 water pumps — full emergency suppression."
 
 def contribution_figure(contrib_row):
     values = contrib_row.sort_values()
     labels = [GROUPS[k]["label"] for k in values.index]
     colors = ["#EF4444" if v > 0 else "#10B981" for v in values.values]
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
-    fig.patch.set_facecolor("#131917")
-    ax.set_facecolor("#131917")
-    ax.barh(labels, values.values, color=colors, height=0.62)
+    fig, ax = plt.subplots(figsize=(7.5, 4.0))
+    fig.patch.set_facecolor("#111815")
+    ax.set_facecolor("#111815")
+    ax.barh(labels, values.values, color=colors, height=0.6)
     ax.axvline(0, color="#64748B", lw=1.0)
     ax.tick_params(colors="#E5E7EB", labelsize=9.5)
     for spine in ["top", "right"]:
         ax.spines[spine].set_visible(False)
     for spine in ["bottom", "left"]:
-        ax.spines[spine].set_color("#2A3531")
-    ax.set_xlabel("SHAP Impact on Ignition Score (Red = Increases Risk | Green = Mitigates Risk)", color="#9CA3AF", fontsize=9)
-    ax.set_title("TreeSHAP Physical Cause Attribution", color="#F9FAFB", fontsize=11, fontweight="bold", pad=12)
+        ax.spines[spine].set_color("#26332E")
+    ax.set_xlabel("← Safer / Lower Risk          |          Higher Fire Danger →", color="#9CA3AF", fontsize=9)
+    ax.set_title("What Is Driving Fire Risk in This Area?", color="#F9FAFB", fontsize=11, fontweight="bold", pad=12)
     fig.tight_layout()
     return fig
 
@@ -332,12 +361,12 @@ def tier_badge(tier, lang, subtitle=""):
     hex_col = TIER_HEX[tier]
     tier_name = t(f"tier_{'vhigh' if tier=='Very high' else 'high' if tier=='High' else 'elev' if tier=='Elevated' else 'low'}", lang)
     return (
-        f"<div style='background:linear-gradient(135deg, rgba(19,25,23,0.95), rgba(11,15,14,0.98));"
-        f"border:1px solid {hex_col};border-left:5px solid {hex_col};color:#F9FAFB;"
-        f"padding:16px 20px;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.35);'>"
-        f"<div style='font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:{hex_col};font-weight:700;'>Threat Classification</div>"
-        f"<div style='font-size:1.45rem;font-weight:800;margin-top:2px;'>{tier_name} Risk</div>"
-        f"<div style='font-size:0.85rem;color:#9CA3AF;'>{subtitle}</div></div>"
+        f"<div style='background:linear-gradient(135deg, rgba(22,30,27,0.96), rgba(11,15,14,0.98));"
+        f"border:1px solid {hex_col};border-left:6px solid {hex_col};color:#F9FAFB;"
+        f"padding:18px 22px;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,0.4);'>"
+        f"<div style='font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em;color:{hex_col};font-weight:700;'>Current Alert Level</div>"
+        f"<div style='font-size:1.55rem;font-weight:800;margin-top:2px;'>{tier_name}</div>"
+        f"<div style='font-size:0.86rem;color:#9CA3AF;margin-top:2px;'>{subtitle}</div></div>"
     )
 
 @st.cache_data(ttl=600)
@@ -443,7 +472,7 @@ def read_features():
         frame = pd.read_parquet(DATASET_FILE)
         return frame[frame["date"] >= "2023-01-01"]
 
-@st.cache_resource(show_spinner="Initializing Jagawana AI geospatial engine...")
+@st.cache_resource(show_spinner="Loading satellite & weather intelligence...")
 def load_everything():
     if not DATASET_FILE.exists() or not PRED_FILE.exists():
         return build_climatology_fallback()
@@ -485,30 +514,75 @@ def load_everything():
 
 # ----------------------------------------------------------------- UI pieces
 def render_map(day, ctx, islands, live_df, lang):
-    counts = day["tier"].value_counts()
+    view = day[day["island"].isin(islands)].copy()
+    counts = view["tier"].value_counts()
+
+    # Plain-English Executive Situation Banner
+    crit_count = int(counts.get("Very high", 0))
+    high_count = int(counts.get("High", 0))
+    live_count = len(live_df) if (live_df is not None and not live_df.empty) else 0
+    date_label = pd.Timestamp(day["date"].iloc[0]).strftime("%d %B %Y")
+
+    if crit_count > 0:
+        top_row = view.sort_values("risk", ascending=False).iloc[0]
+        top_place = nearest_place_name(top_row["lat"], top_row["lon"])
+        briefing_color = "#EF4444"
+        briefing_text = (
+            f"<b>7-Day Outlook ({date_label}):</b> <b>{crit_count} critical danger zones</b> and <b>{high_count} high-alert zones</b> "
+            f"detected across {', '.join(islands)}. Highest fire risk is centered at <b>{top_place}</b> ({top_row['risk']*100:.0f}% fire probability). "
+            f"<b>{live_count} active satellite fires</b> detected in the past 24 hours."
+        )
+    else:
+        briefing_color = "#10B981"
+        briefing_text = (
+            f"<b>7-Day Outlook ({date_label}):</b> Fire danger is currently moderate across {', '.join(islands)}. "
+            f"<b>{live_count} active satellite fires</b> detected in the past 24 hours. Routine community patrols recommended."
+        )
+
+    st.markdown(
+        f"<div class='briefing-box' style='border-left:4px solid {briefing_color};'>"
+        f"📡 {briefing_text}</div>",
+        unsafe_allow_html=True
+    )
+
+    # 4 Gradient KPI Cards
     cols = st.columns(4)
     for col, tier in zip(cols, TIERS):
         hex_col = TIER_HEX[tier]
+        r, g, b = TIER_RGB[tier]
         tier_label = t(f"tier_{'vhigh' if tier=='Very high' else 'high' if tier=='High' else 'elev' if tier=='Elevated' else 'low'}", lang)
         val = int(counts.get(tier, 0))
         col.markdown(
-            f"<div class='kpi-card' style='border-top: 3px solid {hex_col};'>"
+            f"<div class='kpi-card' style='background:linear-gradient(160deg, rgba({r},{g},{b},0.14) 0%, rgba(15,21,19,0.96) 65%); border-top:3px solid {hex_col};'>"
             f"<div class='kpi-label'>{tier_label}</div>"
-            f"<div class='kpi-value' style='color:{hex_col};'>{val}</div>"
+            f"<div class='kpi-value' style='color:{hex_col};'>{val} <span style='font-size:0.9rem;font-weight:500;color:#9CA3AF;'>zones</span></div>"
             f"<div class='kpi-sub'>{TIER_RULE[tier]}</div>"
             f"</div>",
             unsafe_allow_html=True
         )
 
-    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+
+    # Compact Legend Bar + Layer Toggles
+    st.markdown(
+        "<div class='legend-bar'>"
+        "<span><i class='dot' style='background:#EF4444;'></i> Critical Danger</span>"
+        "<span><i class='dot' style='background:#F97316;'></i> High Alert</span>"
+        "<span><i class='dot' style='background:#FACC15;'></i> Moderate Watch</span>"
+        "<span><i class='dot' style='background:#10B981;'></i> Low / Safe</span>"
+        "<span><i class='dot' style='background:#FF5722;border:1.5px solid #fff;'></i> Live Satellite Fire (24h)</span>"
+        "<span><i class='dot' style='background:transparent;border:2px solid #fff;'></i> Verified Fire (7d)</span>"
+        "</div>",
+        unsafe_allow_html=True
+    )
+
     c1, c2, c3 = st.columns(3)
-    show_grid = c1.checkbox("Show 7-Day Risk Grid", value=True)
+    show_grid = c1.checkbox("Show 7-Day Risk Zones", value=True)
     show_live = c2.checkbox(t("map_show_live", lang), value=(live_df is not None and not live_df.empty))
     show_actual = c3.checkbox(t("map_validate", lang), value=False)
 
-    view = day[day["island"].isin(islands)].copy()
     if view.empty and not show_live:
-        st.info("No cells to show for this selection.")
+        st.info("Select at least one island in the sidebar to view the map.")
         return
 
     layers = []
@@ -518,16 +592,19 @@ def render_map(day, ctx, islands, live_df, lang):
             "lon": pd.to_numeric(view["lon"], errors="coerce"),
             "lat": pd.to_numeric(view["lat"], errors="coerce"),
             "tier": view["tier"].astype(str),
-            "risk": view["risk"].round(2).astype(str),
+            "risk_pct": (view["risk"] * 100).round(0).astype(int).astype(str) + "%",
+            "place": [nearest_place_name(la, lo) for la, lo in zip(view["lat"], view["lon"])],
+            "peat_pct": (view["peat_fraction"] * 100).round(0).astype(int).astype(str) + "%",
         }).dropna(subset=["lon", "lat"])
 
         grid_df["r"] = grid_df["tier"].map(lambda x: TIER_RGB[x][0])
         grid_df["g"] = grid_df["tier"].map(lambda x: TIER_RGB[x][1])
         grid_df["b"] = grid_df["tier"].map(lambda x: TIER_RGB[x][2])
         grid_df["tooltip"] = (
-            "Threat Tier: " + grid_df["tier"] +
-            "\n7-Day Ignition Score: " + grid_df["risk"] +
-            "\nCoordinates: " + grid_df["lat"].round(2).astype(str) + ", " + grid_df["lon"].round(2).astype(str)
+            "📍 " + grid_df["place"] +
+            "\nAlert Level: " + grid_df["tier"] +
+            "\n7-Day Fire Probability: " + grid_df["risk_pct"] +
+            "\nPeatland Coverage: " + grid_df["peat_pct"]
         )
 
         layers.append(pdk.Layer(
@@ -537,7 +614,7 @@ def render_map(day, ctx, islands, live_df, lang):
             get_radius=24000,
             radius_min_pixels=6,
             radius_max_pixels=26,
-            get_fill_color=["r", "g", "b", 205],
+            get_fill_color=["r", "g", "b", 195],
             get_line_color=["r", "g", "b", 255],
             line_width_min_pixels=1,
             stroked=True,
@@ -551,17 +628,19 @@ def render_map(day, ctx, islands, live_df, lang):
             "latitude": pd.to_numeric(live_df["latitude"], errors="coerce"),
         }).dropna(subset=["latitude", "longitude"])
 
+        live_plot["place"] = [nearest_place_name(la, lo) for la, lo in zip(live_plot["latitude"], live_plot["longitude"])]
         live_plot["tooltip"] = (
-            "🔥 LIVE VIIRS HOTSPOT (24h)\n" +
-            "Coordinates: " + live_plot["latitude"].round(3).astype(str) + ", " + live_plot["longitude"].round(3).astype(str)
+            "🔥 ACTIVE SATELLITE FIRE (24h)\n" +
+            live_plot["place"] +
+            "\nCoords: " + live_plot["latitude"].round(3).astype(str) + ", " + live_plot["longitude"].round(3).astype(str)
         )
 
         layers.append(pdk.Layer(
             "ScatterplotLayer",
             data=live_plot,
             get_position=["longitude", "latitude"],
-            get_fill_color=[255, 87, 34, 240],
-            get_line_color=[255, 255, 255, 220],
+            get_fill_color=[255, 87, 34, 245],
+            get_line_color=[255, 255, 255, 230],
             stroked=True,
             line_width_min_pixels=1,
             get_radius=3500,
@@ -597,7 +676,7 @@ def render_map(day, ctx, islands, live_df, lang):
         tooltip={
             "text": "{tooltip}",
             "style": {
-                "backgroundColor": "#131917",
+                "backgroundColor": "#111815",
                 "color": "#F9FAFB",
                 "border": "1px solid #FF5722",
                 "borderRadius": "8px",
@@ -607,12 +686,12 @@ def render_map(day, ctx, islands, live_df, lang):
         }
     )
 
-    st.pydeck_chart(deck, use_container_width=True, height=600)
+    st.pydeck_chart(deck, use_container_width=True, height=580)
     st.caption(t("map_caption", lang))
 
 def render_check(day, ctx, lang):
     st.subheader(t("check_title", lang))
-    st.caption("Inspect localized 7-day ignition probability and physical TreeSHAP drivers for any monitored sector.")
+    st.caption("Select any major city or enter coordinates to see a plain-language breakdown of local fire danger.")
 
     place = st.selectbox(t("check_place", lang), list(PLACES.keys()))
     if PLACES[place] is None:
@@ -626,46 +705,51 @@ def render_check(day, ctx, lang):
     best = int(np.argmin(distances))
     distance = float(distances[best])
     if distance > MAX_DISTANCE_KM:
-        st.warning(f"No monitored cell within {MAX_DISTANCE_KM:.0f} km.")
+        st.warning(f"No monitored peatland sector within {MAX_DISTANCE_KM:.0f} km of these coordinates.")
         return
     row = day.iloc[best]
     tier = row["tier"]
-    st.caption(f"Nearest 0.5° grid cell: **{fmt_coord(row['lat'], row['lon'])}** ({distance:.0f} km from target).")
+    friendly_loc = nearest_place_name(row["lat"], row["lon"])
 
     contrib = explain_rows(ctx["model"], day.iloc[[best]], ctx["features"]).iloc[0]
     up, down = top_factors(contrib, row)
 
-    left, right = st.columns([1.4, 1])
-    left.markdown(tier_badge(tier, lang, f"Cell {fmt_coord(row['lat'], row['lon'])} • {row['island']}"), unsafe_allow_html=True)
+    left, right = st.columns([1.45, 1])
+    left.markdown(tier_badge(tier, lang, f"{friendly_loc} · {row['island']} ({fmt_coord(row['lat'], row['lon'])})"), unsafe_allow_html=True)
     right.markdown(
-        f"<div class='kpi-card' style='border-top: 3px solid #10B981; height:100%;'>"
+        f"<div class='kpi-card' style='background:linear-gradient(160deg, rgba(16,185,129,0.14), rgba(15,21,19,0.98)); border-top:3px solid #10B981; height:100%;'>"
         f"<div class='kpi-label'>{t('risk_score', lang)}</div>"
-        f"<div class='kpi-value' style='color:#10B981;'>{row['risk']:.2f}</div>"
-        f"<div class='kpi-sub'>7-day hotspot probability</div></div>",
+        f"<div class='kpi-value' style='color:#10B981;'>{row['risk']*100:.0f}%</div>"
+        f"<div class='kpi-sub'>Probability of hotspot within 7 days</div></div>",
+        unsafe_allow_html=True
+    )
+
+    st.markdown("<div style='height:12px;'></div>", unsafe_allow_html=True)
+    dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "")
+    st.markdown(
+        f"<div class='action-banner'>🚒 <b>{t('check_advice', lang)}:</b> {dynamic_advice}</div>",
         unsafe_allow_html=True
     )
 
     st.markdown(f"#### {t('check_causes', lang)}")
     a, b = st.columns(2)
     with a:
-        st.markdown(f"**🔺 {t('check_drivers', lang)}**")
+        st.markdown(f"<div class='factor-card' style='border-left:3px solid #EF4444;'><b>🔺 {t('check_drivers', lang)}</b>", unsafe_allow_html=True)
         if up:
             for f in up: st.markdown(f"- **{f['label']}**: {f['text']}")
         else:
-            st.write("-")
+            st.write("No major risk drivers active.")
+        st.markdown("</div>", unsafe_allow_html=True)
     with b:
-        st.markdown(f"**🛡️ {t('check_mitigating', lang)}**")
+        st.markdown(f"<div class='factor-card' style='border-left:3px solid #10B981;'><b>🛡️ {t('check_mitigating', lang)}</b>", unsafe_allow_html=True)
         if down:
             for f in down: st.markdown(f"- **{f['label']}**: {f['text']}")
         else:
-            st.write("-")
+            st.write("No strong mitigating factors today.")
+        st.markdown("</div>", unsafe_allow_html=True)
 
     st.pyplot(contribution_figure(contrib))
     plt.close()
-
-    st.markdown(f"#### {t('check_advice', lang)}")
-    dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "")
-    st.info(f"🚨 {dynamic_advice}")
 
 def render_command_center(day, ctx, islands, lang):
     st.subheader(t("cc_title", lang))
@@ -673,17 +757,24 @@ def render_command_center(day, ctx, islands, lang):
 
     view = day[day["island"].isin(islands)].copy()
     if view.empty:
-        st.info("No cells to show.")
+        st.info("Select at least one island in the sidebar.")
         return
 
-    st.info(f"🏛️ **{t('cc_total_personnel', lang)}:** {BNPB_TOTAL_PERSONNEL:,} personnel across 6 priority provinces (Baseline).")
+    c_info, c_input = st.columns([1.4, 1])
+    with c_info:
+        st.markdown(
+            f"<div class='kpi-card' style='border-left:4px solid #38BDF8;'>"
+            f"<div class='kpi-label'>{t('cc_total_personnel', lang)}</div>"
+            f"<div class='kpi-value' style='font-size:1.5rem;color:#38BDF8;'>{BNPB_TOTAL_PERSONNEL:,} Personnel</div>"
+            f"<div class='kpi-sub'>National Manggala Agni, TNI/Polri & BPBD baseline across 6 priority provinces</div></div>",
+            unsafe_allow_html=True
+        )
+    with c_input:
+        available_teams = st.number_input(t("cc_teams_avail", lang), min_value=1, max_value=1000, value=60)
 
-    available_teams = st.number_input(t("cc_teams_avail", lang), min_value=1, max_value=1000, value=100)
-
-    with st.spinner("Calculating optimal deployment plan..."):
+    with st.spinner("Optimizing squad dispatch routes..."):
         view = view[view["risk"] >= view["risk"].quantile(0.80)]
         top_view = view.nlargest(available_teams * 3, "risk")
-
         contrib = explain_rows(ctx["model"], top_view, ctx["features"])
 
         deploy_list = []
@@ -707,38 +798,37 @@ def render_command_center(day, ctx, islands, lang):
 
             teams_to_send = min(needed_teams, teams_left)
             action = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "")
-            reason = f"Risk {row['risk']:.2f} + " + (f"{up[0]['label']} (Weight {weight})" if up else "General")
+            place_label = nearest_place_name(row["lat"], row["lon"])
 
             deploy_list.append({
-                "Target Cell": fmt_coord(row["lat"], row["lon"]),
+                "Location": place_label,
                 "Island": row["island"],
+                "Coordinates": fmt_coord(row["lat"], row["lon"]),
                 "Lat": float(row["lat"]),
                 "Lon": float(row["lon"]),
-                t("risk_score", lang): round(float(row["risk"]), 2),
-                t("primary_cause", lang): up[0]["label"] if up else "-",
-                "Reason": reason,
+                t("risk_score", lang): f"{row['risk']*100:.0f}%",
+                t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
                 t("priority", lang): round(float(priority_score), 2),
-                t("teams_sent", lang): int(teams_to_send),
+                t("teams_sent", lang): f"{teams_to_send} Squads ({teams_to_send * BNPB_PERSONNEL_PER_REGU} staff)",
                 t("action", lang): action
             })
             teams_left -= teams_to_send
 
         deployed = available_teams - teams_left
         if deployed > 0:
-            st.success(f"✅ **Deployment Ready:** {deployed} Regu Teams ({deployed * BNPB_PERSONNEL_PER_REGU:,} total personnel) allocated across {len(deploy_list)} priority cells.")
+            st.success(f"✅ **Dispatch Plan Ready:** **{deployed} Squads ({deployed * BNPB_PERSONNEL_PER_REGU:,} firefighters)** assigned to **{len(deploy_list)} priority locations**.")
         else:
-            st.info("ℹ️ **No critical hotspots detected.** All monitored cells are below the 0.30 risk threshold. Keep all teams on standby.")
+            st.info("ℹ️ **All clear:** No zones exceed the 30% fire danger threshold today. Keep squads on standby.")
 
     if deployed > 0:
         df = pd.DataFrame(deploy_list).sort_values(t("priority", lang), ascending=False)
         df.index = range(1, len(df) + 1)
 
         st.download_button(
-            label="📥 Export Tactical Deployment Plan (CSV)",
+            label="📥 Download Dispatch Plan (CSV for Field Commanders)",
             data=df.drop(columns=["Lat", "Lon"]).to_csv(index=False).encode('utf-8'),
-            file_name=f"jagawana_deployment_{day['date'].iloc[0].date()}.csv",
+            file_name=f"jagawana_dispatch_{day['date'].iloc[0].date()}.csv",
             mime="text/csv",
-            help="Download the deployment plan to share with field commanders."
         )
 
         display_df = df.drop(columns=["Lat", "Lon"])
@@ -746,86 +836,87 @@ def render_command_center(day, ctx, islands, lang):
         st.caption(t("cc_deploy_caption", lang))
 
         st.markdown(f"#### {t('cc_deploy_table', lang)} Map")
-        if not df.empty:
-            df["tooltip"] = df["Target Cell"] + "\n" + df["Reason"] + "\n" + df[t("teams_sent", lang)].astype(str) + " Regu Teams"
+        df["tooltip"] = "🚒 " + df["Location"] + "\n" + df[t("teams_sent", lang)] + "\nFire Chance: " + df[t("risk_score", lang)]
 
-            map_layer = pdk.Layer(
-                "ScatterplotLayer",
-                data=df,
-                get_position=["Lon", "Lat"],
-                get_fill_color=[255, 87, 34, 220],
-                get_line_color=[255, 255, 255, 220],
-                stroked=True,
-                line_width_min_pixels=1,
-                get_radius=20000,
-                radius_min_pixels=6,
-                radius_max_pixels=22,
-                pickable=True
-            )
+        map_layer = pdk.Layer(
+            "ScatterplotLayer",
+            data=df,
+            get_position=["Lon", "Lat"],
+            get_fill_color=[255, 87, 34, 225],
+            get_line_color=[255, 255, 255, 230],
+            stroked=True,
+            line_width_min_pixels=1.5,
+            get_radius=20000,
+            radius_min_pixels=7,
+            radius_max_pixels=24,
+            pickable=True
+        )
 
-            map_deck = pdk.Deck(
-                layers=[map_layer],
-                initial_view_state=pdk.ViewState(latitude=-1.2, longitude=110.5, zoom=4.5),
-                map_provider="carto",
-                map_style="dark",
-                tooltip={
-                    "text": "{tooltip}",
-                    "style": {"backgroundColor": "#131917", "color": "white", "border": "1px solid #FF5722"}
-                }
-            )
-            st.pydeck_chart(map_deck, use_container_width=True, height=480)
-    else:
-        st.dataframe(pd.DataFrame())
+        map_deck = pdk.Deck(
+            layers=[map_layer],
+            initial_view_state=pdk.ViewState(latitude=-1.2, longitude=110.5, zoom=4.5),
+            map_provider="carto",
+            map_style="dark",
+            tooltip={
+                "text": "{tooltip}",
+                "style": {"backgroundColor": "#111815", "color": "white", "border": "1px solid #FF5722"}
+            }
+        )
+        st.pydeck_chart(map_deck, use_container_width=True, height=460)
 
 def render_list(day, ctx, islands, lang):
     st.subheader(t("list_title", lang))
+    st.caption("Top highest-risk areas ranked in plain language with recommended field response.")
     view = day[day["island"].isin(islands)]
     if view.empty:
-        st.info("No cells to show.")
+        st.info("No zones to display.")
         return
-    n = st.slider("Number of priority cells to display", 5, 30, 10)
+    n = st.slider("How many danger zones to show", 5, 30, 10)
     top = view.nlargest(n, "risk")
     contrib = explain_rows(ctx["model"], top, ctx["features"])
 
     records = []
     for rank, (idx, row) in enumerate(top.iterrows(), start=1):
         up, _ = top_factors(contrib.loc[idx], row)
-        dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "Keep routine monitoring.")
+        dynamic_advice = get_dynamic_advice(row["risk"], up[0]["advice"] if up else "Routine monitoring.")
 
         records.append({
-            "Rank": rank, "Level": row["tier"], "Island": row["island"],
-            "Location": fmt_coord(row["lat"], row["lon"]), t("risk_score", lang): round(float(row["risk"]), 2),
-            t("primary_cause", lang): up[0]["label"] if up else "-",
+            "Rank": rank,
+            "Alert": row["tier"],
+            "Nearest City / Regency": nearest_place_name(row["lat"], row["lon"]),
+            "Island": row["island"],
+            t("risk_score", lang): f"{row['risk']*100:.0f}%",
+            t("primary_cause", lang): up[0]["label"] if up else "Seasonal dryness",
             t("action", lang): dynamic_advice
         })
     table = pd.DataFrame(records)
     table.index = range(1, len(table) + 1)
 
     st.dataframe(table, use_container_width=True)
-    st.download_button("📥 Download Watchlist (CSV)", table.to_csv(index=False).encode("utf-8"),
+    st.download_button("📥 Download Danger Zones (CSV)", table.to_csv(index=False).encode("utf-8"),
                        file_name=f"jagawana_watchlist_{pd.Timestamp(top['date'].iloc[0]).date()}.csv", mime="text/csv")
 
 def render_about(lang):
     st.subheader(t("about_title", lang))
     st.markdown(
-        "- **Jagawana AI** forecasts 7-day fire hotspot ignition probabilities at 0.5° resolution across Sumatra and Kalimantan, decomposing predictions into physical drivers via **TreeSHAP**.\n"
-        "- Translates physical risk drivers into **BNPB Regu deployment doctrine** (PermenLHK P.32/2016).\n"
-        "- **Data Sources:** NASA FIRMS VIIRS S-NPP hotspots, NASA POWER daily meteorology, and GFW/BRGM Indonesia kabupaten peatland extent."
+        "**Jagawana AI** helps disaster responders prevent catastrophic peatland fires before they spread:\n"
+        "1. **7-Day Early Warning:** Forecasts where fire hotspots are likely to ignite over the next 7 days across Sumatra and Kalimantan.\n"
+        "2. **Plain-Language Cause Explanation:** Identifies whether risk is driven by drained peatland, prolonged drought, strong winds, or nearby fires.\n"
+        "3. **Smart Squad Dispatch:** Recommends exactly how many firefighting squads and water pumps to send to each location."
     )
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.markdown("<div class='kpi-card' style='border-top:3px solid #10B981;'><div class='kpi-label'>Test PR-AUC</div><div class='kpi-value' style='color:#10B981;'>0.683</div><div class='kpi-sub'>vs. 0.523 baseline</div></div>", unsafe_allow_html=True)
-    c2.markdown("<div class='kpi-card' style='border-top:3px solid #38BDF8;'><div class='kpi-label'>Test ROC-AUC</div><div class='kpi-value' style='color:#38BDF8;'>0.832</div><div class='kpi-sub'>2024–2025 holdout</div></div>", unsafe_allow_html=True)
-    c3.markdown("<div class='kpi-card' style='border-top:3px solid #FF5722;'><div class='kpi-label'>Top-5% Precision</div><div class='kpi-value' style='color:#FF5722;'>88.6%</div><div class='kpi-sub'>3.16x lift over random</div></div>", unsafe_allow_html=True)
-    c4.markdown("<div class='kpi-card' style='border-top:3px solid #FACC15;'><div class='kpi-label'>Cross-Island Transfer</div><div class='kpi-value' style='color:#FACC15;'>0.671</div><div class='kpi-sub'>Sumatra → Kalimantan</div></div>", unsafe_allow_html=True)
+    c1.markdown("<div class='kpi-card' style='border-top:3px solid #10B981;'><div class='kpi-label'>Top-5% Hit Rate</div><div class='kpi-value' style='color:#10B981;'>88.6%</div><div class='kpi-sub'>3.16x better than random</div></div>", unsafe_allow_html=True)
+    c2.markdown("<div class='kpi-card' style='border-top:3px solid #38BDF8;'><div class='kpi-label'>ROC-AUC Score</div><div class='kpi-value' style='color:#38BDF8;'>0.832</div><div class='kpi-sub'>Tested on 2024–2025 fires</div></div>", unsafe_allow_html=True)
+    c3.markdown("<div class='kpi-card' style='border-top:3px solid #FF5722;'><div class='kpi-label'>PR-AUC Score</div><div class='kpi-value' style='color:#FF5722;'>0.683</div><div class='kpi-sub'>vs. 0.523 baseline</div></div>", unsafe_allow_html=True)
+    c4.markdown("<div class='kpi-card' style='border-top:3px solid #FACC15;'><div class='kpi-label'>Cross-Island Accuracy</div><div class='kpi-value' style='color:#FACC15;'>0.671</div><div class='kpi-sub'>Sumatra → Kalimantan</div></div>", unsafe_allow_html=True)
 
-    st.markdown("### Future Roadmap (Phase 2)")
-    st.markdown("- **Subsurface Peat Depth & Groundwater:** Integrate peat thickness rasters and groundwater-table telemetry to model deep smoldering burn duration.")
-    st.markdown("- **Live BNPB API Integration:** Connect real-time regional firefighting Regu availability feeds.")
+    st.markdown("### Satellite & Environmental Data Feeds")
+    st.markdown("- **NASA FIRMS (VIIRS):** Real-time 375 m thermal satellite fire detections.\n- **NASA POWER:** Daily rainfall, temperature, relative humidity, and wind speed.\n- **GFW / BRGM Indonesia:** Regency-level peatland boundary maps.")
 
 # ------------------------------------------------------------------------ main
 def main():
-    st.set_page_config(page_title="Jagawana AI · Command Center", page_icon="🔥", layout="wide", initial_sidebar_state="expanded")
+    st.set_page_config(page_title="Jagawana AI · Early Warning Command", page_icon="🔥", layout="wide", initial_sidebar_state="expanded")
 
     st.markdown("""
         <style>
@@ -841,66 +932,104 @@ def main():
         [data-testid="collapsedControl"] { display: block !important; visibility: visible !important; z-index: 1000; }
 
         .stApp {
-            background: radial-gradient(circle at 18% 8%, rgba(255, 87, 34, 0.08) 0%, rgba(16, 185, 129, 0.05) 35%, #0B0F0E 75%);
+            background:
+                radial-gradient(circle at 12% 4%, rgba(255, 87, 34, 0.12) 0%, transparent 38%),
+                radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.10) 0%, transparent 42%),
+                linear-gradient(180deg, #090D0C 0%, #0D1311 100%);
             color: #F3F4F6;
         }
         section[data-testid="stSidebar"] {
-            background-color: #0E1311;
-            border-right: 1px solid rgba(255, 255, 255, 0.07);
+            background: linear-gradient(180deg, #0B100E 0%, #0F1613 100%);
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
         }
         .block-container {
-            padding-top: 2.2rem !important;
+            padding-top: 2.0rem !important;
             padding-bottom: 1.5rem !important;
         }
 
-        /* Hero Banner */
+        /* Hero Header */
         .hero-header {
-            background: linear-gradient(135deg, rgba(19, 25, 23, 0.92), rgba(14, 19, 17, 0.96));
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-left: 4px solid #FF5722;
-            border-radius: 12px;
-            padding: 18px 24px;
-            margin-bottom: 18px;
+            background: linear-gradient(135deg, rgba(22, 31, 28, 0.94) 0%, rgba(13, 19, 17, 0.98) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-left: 5px solid #FF5722;
+            border-radius: 14px;
+            padding: 20px 26px;
+            margin-bottom: 16px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.45);
         }
         .hero-title {
-            font-size: 1.65rem;
+            font-size: 1.75rem;
             font-weight: 800;
             letter-spacing: -0.02em;
-            color: #FFFFFF;
+            background: linear-gradient(90deg, #FFFFFF 0%, #FDBA74 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
             margin: 0;
         }
         .hero-sub {
-            font-size: 0.9rem;
+            font-size: 0.92rem;
             color: #9CA3AF;
-            margin: 3px 0 0 0;
+            margin: 4px 0 0 0;
         }
         .hero-badge {
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(16, 185, 129, 0.4);
+            background: linear-gradient(90deg, rgba(16, 185, 129, 0.18), rgba(5, 150, 105, 0.12));
+            border: 1px solid rgba(52, 211, 153, 0.45);
             color: #34D399;
-            padding: 6px 12px;
+            padding: 7px 14px;
             border-radius: 999px;
             font-size: 0.78rem;
-            font-weight: 600;
-            letter-spacing: 0.04em;
+            font-weight: 700;
+            letter-spacing: 0.05em;
             white-space: nowrap;
+        }
+
+        /* Plain-English Situation Briefing */
+        .briefing-box {
+            background: linear-gradient(90deg, rgba(23, 31, 28, 0.95), rgba(15, 21, 19, 0.95));
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            padding: 13px 18px;
+            margin-bottom: 14px;
+            font-size: 0.92rem;
+            line-height: 1.5;
+            color: #E5E7EB;
+        }
+
+        /* Action Banner */
+        .action-banner {
+            background: linear-gradient(90deg, rgba(255, 87, 34, 0.16), rgba(239, 68, 68, 0.08));
+            border: 1px solid rgba(255, 87, 34, 0.45);
+            border-left: 5px solid #FF5722;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin-bottom: 14px;
+            font-size: 0.95rem;
+            color: #FFF7ED;
+        }
+
+        /* Factor Cards */
+        .factor-card {
+            background: rgba(18, 25, 22, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-bottom: 8px;
         }
 
         /* KPI Cards */
         .kpi-card {
             background: linear-gradient(180deg, rgba(22, 29, 26, 0.95), rgba(15, 20, 18, 0.98));
             border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 10px;
-            padding: 14px 18px;
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+            border-radius: 12px;
+            padding: 15px 18px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
         }
         .kpi-label {
-            font-size: 0.78rem;
-            font-weight: 600;
+            font-size: 0.76rem;
+            font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.06em;
             color: #9CA3AF;
@@ -909,31 +1038,56 @@ def main():
             font-size: 1.95rem;
             font-weight: 800;
             line-height: 1.15;
-            margin: 4px 0;
+            margin: 5px 0;
         }
         .kpi-sub {
-            font-size: 0.76rem;
-            color: #6B7280;
+            font-size: 0.78rem;
+            color: #9CA3AF;
+        }
+
+        /* Legend Bar */
+        .legend-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            background: rgba(17, 24, 21, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 9px;
+            padding: 9px 16px;
+            margin-bottom: 10px;
+            font-size: 0.82rem;
+            color: #D1D5DB;
+        }
+        .legend-bar span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .legend-bar .dot {
+            display: inline-block;
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
         }
 
         /* Tabs styling */
         .stTabs [data-baseweb="tab-list"] {
             gap: 8px;
-            background-color: rgba(19, 25, 23, 0.8);
+            background-color: rgba(17, 24, 21, 0.88);
             padding: 6px;
-            border-radius: 10px;
-            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
         }
         .stTabs [data-baseweb="tab"] {
-            border-radius: 7px;
-            padding: 8px 16px;
+            border-radius: 8px;
+            padding: 9px 16px;
             font-weight: 600;
             color: #9CA3AF;
         }
         .stTabs [aria-selected="true"] {
-            background-color: rgba(255, 87, 34, 0.16) !important;
-            color: #FF7043 !important;
-            border: 1px solid rgba(255, 87, 34, 0.4) !important;
+            background: linear-gradient(90deg, rgba(255, 87, 34, 0.22), rgba(249, 115, 22, 0.14)) !important;
+            color: #FF8A65 !important;
+            border: 1px solid rgba(255, 87, 34, 0.45) !important;
         }
         </style>
     """, unsafe_allow_html=True)
@@ -943,8 +1097,8 @@ def main():
 
     st.sidebar.markdown(
         "<div style='padding:4px 0 12px 0;border-bottom:1px solid rgba(255,255,255,0.08);margin-bottom:12px;'>"
-        "<span style='font-size:1.15rem;font-weight:800;color:#fff;'>🔥 JAGAWANA AI</span><br>"
-        "<span style='font-size:0.75rem;color:#34D399;'>● PEATLAND EARLY WARNING SYSTEM</span>"
+        "<span style='font-size:1.2rem;font-weight:800;color:#fff;'>🔥 JAGAWANA AI</span><br>"
+        "<span style='font-size:0.74rem;color:#34D399;font-weight:600;'>● PEATLAND FIRE EARLY WARNING</span>"
         "</div>",
         unsafe_allow_html=True
     )
@@ -959,7 +1113,7 @@ def main():
         f"<div class='hero-header'>"
         f"<div><div class='hero-title'>🔥 {t('title', lang)}</div>"
         f"<div class='hero-sub'>{t('subtitle', lang)}</div></div>"
-        f"<div class='hero-badge'>● SUMATRA & KALIMANTAN · 0.5° GRID</div>"
+        f"<div class='hero-badge'>● LIVE SATELLITE + 7-DAY AI FORECAST</div>"
         f"</div>",
         unsafe_allow_html=True
     )
@@ -975,7 +1129,7 @@ def main():
     if default_key:
         api_key = default_key
         if use_live:
-            st.sidebar.caption("🔑 Connected via Jagawana AI NASA FIRMS key")
+            st.sidebar.caption("🛰️ NASA FIRMS satellite feed active")
     else:
         api_key = st.sidebar.text_input(t("sidebar_api", lang), type="password") if use_live else ""
 
@@ -991,9 +1145,9 @@ def main():
     if use_live:
         live_df = fetch_live_hotspots(api_key)
         if not live_df.empty:
-            st.sidebar.success(f"✅ {len(live_df)} live hotspots detected (24h)")
+            st.sidebar.success(f"🔥 {len(live_df)} active fires detected (24h)")
         else:
-            st.sidebar.info("ℹ️ 0 active VIIRS hotspots in last 24h")
+            st.sidebar.info("✅ 0 active satellite fires in past 24h")
 
     st.sidebar.header(t("sidebar_hist", lang))
     default = min(max(pd.Timestamp(DEFAULT_DATE), dates[0]), dates[-1])
